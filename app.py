@@ -6,6 +6,7 @@ import os
 import json
 from datetime import datetime, date, time, timedelta, timezone
 from pathlib import Path
+import streamlit.components.v1 as components
 
 # ============================================================
 # NCL WAR ROOM | Streamlit application
@@ -183,6 +184,22 @@ if st.session_state.page == "Welcome":
         go("Main Menu")
     st.caption("Alliance Command Centre • All battle timings in UTC")
     st.info("👋 Hi! I’m HUMAN, your NCL assistant. Welcome to the WAR ROOM!")
+    welcome_text = json.dumps("Hi! Welcome to NCL WAR ROOM. I'm HUMAN, your alliance assistant. How can I help you today?")
+    components.html(f"""
+    <div style="font-family:Arial;color:#eee">
+      <button id="humanWelcomeSpeak" style="background:#c6a45d;color:#111;border:0;border-radius:9px;padding:10px 15px;font-weight:bold">🔊 Hear HUMAN welcome</button>
+    </div>
+    <script>
+      const welcome = {welcome_text};
+      document.getElementById('humanWelcomeSpeak').addEventListener('click', () => {{
+        if (!('speechSynthesis' in window)) {{ alert('Voice playback is not supported in this browser.'); return; }}
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(welcome);
+        utterance.lang = 'en-IN'; utterance.rate = 0.95;
+        window.speechSynthesis.speak(utterance);
+      }});
+    </script>
+    """, height=55)
     if st.session_state.get("last_registered_player"):
         st.success(f"Hi {st.session_state.last_registered_player}! Welcome back to NCL WAR ROOM.")
 
@@ -311,41 +328,76 @@ elif st.session_state.page == "Swordland":
 # ---------------------------- BEAR HUNT ----------------------
 elif st.session_state.page == "Bear Hunt":
     header("Bear Hunt", "Troop distribution calculator • 95,000 troops maximum per march.")
+    st.info("Each march is capped at 95,000 troops. Troop priority: Archers → Cavalry → Infantry.")
     c1,c2,c3 = st.columns(3)
-    with c1: archers = st.number_input("Total archers", min_value=0, step=1000, value=0)
-    with c2: cavalry = st.number_input("Total cavalry", min_value=0, step=1000, value=0)
-    with c3: infantry = st.number_input("Total infantry", min_value=0, step=1000, value=0)
-    marches = st.number_input("Number of marches", min_value=1, max_value=20, value=1, step=1)
+    with c1: archers = st.number_input("Total archers", min_value=0, step=1000, value=0, key="bear_archers")
+    with c2: cavalry = st.number_input("Total cavalry", min_value=0, step=1000, value=0, key="bear_cavalry")
+    with c3: infantry = st.number_input("Total infantry", min_value=0, step=1000, value=0, key="bear_infantry")
+    marches = st.number_input("Number of marches", min_value=1, max_value=20, value=1, step=1, key="bear_marches")
     capacity = 95000
+    st.metric("Capacity per march", f"{capacity:,}")
+
     if st.button("CALCULATE BEAR MARCHES", type="primary", use_container_width=True):
-        total = int(archers+cavalry+infantry)
-        available = int(marches)*capacity
-        remaining = total
-        # Priority selection: fill total capacity with archers first, then cavalry, then infantry.
+        counts = {"Archers": int(archers), "Cavalry": int(cavalry), "Infantry": int(infantry)}
+        total = sum(counts.values())
+        total_capacity = int(marches) * capacity
+        remaining_capacity = total_capacity
         selected = {}
-        for label, count in [("Archers",int(archers)),("Cavalry",int(cavalry)),("Infantry",int(infantry))]:
-            take = min(count, remaining)
-            selected[label] = take
-            remaining -= take
-        # Spread each troop type as evenly as possible across all requested marches.
-        rows = []
-        for i in range(int(marches)):
-            row = {"March":i+1}
-            for label in ["Archers","Cavalry","Infantry"]:
-                q, r = divmod(selected[label], int(marches))
-                row[label] = q + (1 if i < r else 0)
-            row["Total"] = row["Archers"]+row["Cavalry"]+row["Infantry"]
-            row["Free capacity"] = capacity-row["Total"]
-            rows.append(row)
-        st.session_state.bear_result = (rows, total, sum(selected.values()), max(0,total-available))
-    if st.session_state.get("bear_result"):
-        rows,total,used,leftover = st.session_state.bear_result
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        # Apply priority across the total capacity, not just the troop total.
+        for troop_type in ("Archers", "Cavalry", "Infantry"):
+            take = min(counts[troop_type], remaining_capacity)
+            selected[troop_type] = take
+            remaining_capacity -= take
+
+        # Spread each troop type over the least-loaded marches while never
+        # allowing a march to exceed its 95,000 capacity.
+        rows = [{"March": i + 1, "Archers": 0, "Cavalry": 0, "Infantry": 0} for i in range(int(marches))]
+        loads = [0] * int(marches)
+        for troop_type in ("Archers", "Cavalry", "Infantry"):
+            amount = selected[troop_type]
+            while amount > 0:
+                order = sorted(range(int(marches)), key=lambda i: (loads[i], i))
+                lowest = loads[order[0]]
+                group = [i for i in order if loads[i] == lowest and loads[i] < capacity]
+                if not group:
+                    break
+                next_level = min([loads[i] for i in order if loads[i] > lowest] + [capacity])
+                per_march_room = next_level - lowest
+                if per_march_room <= 0:
+                    per_march_room = 1
+                batch = min(amount, per_march_room * len(group))
+                each, extra = divmod(batch, len(group))
+                for pos, idx in enumerate(group):
+                    add = each + (1 if pos < extra else 0)
+                    add = min(add, capacity - loads[idx])
+                    rows[idx][troop_type] += add
+                    loads[idx] += add
+                    amount -= add
+                if batch == 0:
+                    break
+        for row in rows:
+            row["Total"] = row["Archers"] + row["Cavalry"] + row["Infantry"]
+            row["Free capacity"] = capacity - row["Total"]
+        deployed = sum(loads)
+        st.session_state.bear_result = {
+            "rows": rows, "total": total, "deployed": deployed,
+            "leftover": total - deployed, "capacity": total_capacity,
+            "selected": selected,
+        }
+
+    result = st.session_state.get("bear_result")
+    if result:
+        st.subheader("Your Bear Hunt marches")
+        st.dataframe(pd.DataFrame(result["rows"]), use_container_width=True, hide_index=True)
         a,b,c = st.columns(3)
-        a.metric("Troops deployed", f"{used:,}")
-        b.metric("Troops not deployed", f"{leftover:,}")
-        c.metric("Total capacity", f"{int(marches)*capacity:,}")
-        st.caption("Priority is applied to the total available march capacity: Archers → Cavalry → Infantry.")
+        a.metric("Troops deployed", f"{result['deployed']:,}")
+        b.metric("Troops remaining", f"{result['leftover']:,}")
+        c.metric("Total march capacity", f"{result['capacity']:,}")
+        st.caption("Selected by priority: " + " • ".join(f"{k}: {v:,}" for k,v in result["selected"].items()))
+        if any(row["Total"] > capacity for row in result["rows"]):
+            st.error("Safety check failed: a march exceeds capacity. Please report this issue.")
+        else:
+            st.success("Capacity check passed: every march is at or below 95,000 troops.")
     back_button()
 
 # ---------------------------- KVK ----------------------------
@@ -545,7 +597,7 @@ elif st.session_state.page == "Officer Dashboard":
 elif st.session_state.page == "HUMAN AI Assistant":
     header("HUMAN AI", "Your friendly NCL WAR ROOM assistant.")
     st.markdown("### 👋 Hi! Welcome to NCL WAR ROOM.")
-    st.write("I'm **HUMAN**. Ask me about Kingshot events, alliance organisation, KvK planning, Swordland or Bear Hunt.")
+    st.write("I'm **HUMAN**. You can type a message or record your voice. HUMAN will reply in text, and you can tap the voice button to hear the reply.")
 
     api_key = os.getenv("OPENAI_API_KEY", "")
     model = "gpt-6-luna"
@@ -554,37 +606,71 @@ elif st.session_state.page == "HUMAN AI Assistant":
         model = st.secrets.get("HUMAN_MODEL", model)
     except Exception:
         pass
+
+    if "human_messages" not in st.session_state:
+        st.session_state.human_messages = [{
+            "role": "assistant",
+            "content": "Hi! Welcome to NCL WAR ROOM. I'm HUMAN, your alliance assistant. How can I help you today?"
+        }]
+
+    def human_voice_control(message, element_id):
+        safe_message = json.dumps(message)
+        components.html(f"""
+        <div style="display:flex;gap:8px;align-items:center;font-family:Arial;color:#eee">
+          <button id="{element_id}" style="background:#c6a45d;color:#111;border:0;border-radius:9px;padding:9px 14px;font-weight:bold">🔊 Speak HUMAN</button>
+          <button id="{element_id}_stop" style="background:#30343d;color:#fff;border:0;border-radius:9px;padding:9px 14px">Stop</button>
+          <span id="{element_id}_status" style="font-size:12px"></span>
+        </div>
+        <script>
+          const speechText = {safe_message};
+          const speakBtn = document.getElementById('{element_id}');
+          const stopBtn = document.getElementById('{element_id}_stop');
+          speakBtn.addEventListener('click', () => {{
+            if (!('speechSynthesis' in window)) {{ document.getElementById('{element_id}_status').textContent='Voice not supported by this browser'; return; }}
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(speechText);
+            utterance.lang = 'en-IN'; utterance.rate = 0.95;
+            window.speechSynthesis.speak(utterance);
+          }});
+          stopBtn.addEventListener('click', () => window.speechSynthesis.cancel());
+        </script>
+        """, height=48)
+
+    for idx, msg in enumerate(st.session_state.human_messages):
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+            if msg["role"] == "assistant":
+                human_voice_control(msg["content"], f"human_voice_{idx}")
+
     if not api_key:
-        st.warning("HUMAN is ready to be connected. Add OPENAI_API_KEY in Streamlit Cloud → Settings → Secrets to activate AI chat and voice input.")
+        st.warning("HUMAN's greeting and voice playback are available. To activate AI replies and voice input, add OPENAI_API_KEY in Streamlit Cloud → Manage app → Settings → Secrets.")
     else:
         try:
             from openai import OpenAI
             client = OpenAI(api_key=api_key)
-            if "human_messages" not in st.session_state:
-                st.session_state.human_messages = [{"role": "assistant", "content": "Hi! Welcome to NCL WAR ROOM. I'm HUMAN, your alliance assistant. How can I help you today?"}]
-            for msg in st.session_state.human_messages:
-                with st.chat_message(msg["role"]):
-                    st.markdown(msg["content"])
-            prompt = st.chat_input("Ask HUMAN anything...")
-            voice_file = st.audio_input("Or speak to HUMAN")
+            typed_prompt = st.chat_input("Type a message to HUMAN...")
+            voice_file = st.audio_input("Or record a voice message")
+            prompt = typed_prompt
             if voice_file is not None and st.session_state.get("human_audio_bytes") != voice_file.getvalue():
                 st.session_state.human_audio_bytes = voice_file.getvalue()
                 try:
                     transcript = client.audio.transcriptions.create(
                         model="gpt-transcribe",
-                        file=("voice_input.wav", voice_file.getvalue(), "audio/wav"),
+                        file=("human_voice.wav", voice_file.getvalue(), "audio/wav"),
                     )
-                    prompt = transcript.text
+                    prompt = transcript.text.strip()
                     if prompt:
                         st.info(f"You said: {prompt}")
                 except Exception as e:
                     st.error(f"Voice transcription failed: {e}")
+
             if prompt:
                 st.session_state.human_messages.append({"role": "user", "content": prompt})
                 instructions = (
                     "You are HUMAN, the friendly AI assistant inside NCL WAR ROOM, a Kingshot alliance command centre. "
                     "Greet users warmly, be concise and practical, explain game strategy clearly, and never invent live game schedules or facts. "
-                    "When unsure, say so. All alliance battle timings should be expressed in UTC unless asked otherwise."
+                    "When unsure, say so. All alliance battle timings should be expressed in UTC unless asked otherwise. "
+                    "Help with KvK, Swordland, Bear Hunt troop planning, registrations and alliance organisation."
                 )
                 with st.chat_message("assistant"):
                     with st.spinner("HUMAN is thinking..."):
@@ -594,27 +680,18 @@ elif st.session_state.page == "HUMAN AI Assistant":
                             input=[{"role": m["role"], "content": m["content"]} for m in st.session_state.human_messages[-12:]],
                             max_output_tokens=500,
                         )
-                        answer = response.output_text
+                        answer = response.output_text or "Sorry, I couldn't create a reply. Please try again."
                         st.markdown(answer)
+                        human_voice_control(answer, "human_voice_latest")
                         st.session_state.human_messages.append({"role": "assistant", "content": answer})
-                        safe_text = json.dumps(answer)
-                        html = """
-                        <div style="display:flex;gap:8px;align-items:center;font-family:Arial;color:#ddd">
-                        <button id="humanSpeak" style="background:#c6a45d;color:#111;border:0;border-radius:8px;padding:9px 14px;font-weight:bold">Play HUMAN voice</button>
-                        <button id="humanStop" style="background:#30343d;color:#fff;border:0;border-radius:8px;padding:9px 14px">Stop</button></div>
-                        <script>
-                        const msg = __HUMAN_TEXT__;
-                        document.getElementById('humanSpeak').onclick = () => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(msg); u.rate=1; speechSynthesis.speak(u); };
-                        document.getElementById('humanStop').onclick = () => speechSynthesis.cancel();
-                        </script>
-                        """.replace("__HUMAN_TEXT__", safe_text)
-                        st.components.v1.html(html, height=55)
-            if st.button("Clear HUMAN chat"):
-                st.session_state.human_messages = []
-                st.session_state.pop("human_audio_bytes", None)
                 st.rerun()
         except Exception as e:
             st.error(f"HUMAN could not start: {e}")
+
+    if st.button("Clear HUMAN chat"):
+        st.session_state.human_messages = [{"role": "assistant", "content": "Hi! Welcome to NCL WAR ROOM. I'm HUMAN, your alliance assistant. How can I help you today?"}]
+        st.session_state.pop("human_audio_bytes", None)
+        st.rerun()
     back_button()
 
 # ---------------------------- FALLBACK -----------------------
