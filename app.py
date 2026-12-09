@@ -540,3 +540,8 @@ else:
 
 st.markdown("---")
 st.caption("NCL WAR ROOM • Kingshot Alliance Command Centre • All battle timings in UTC")
+import streamlit as st
+import pandas as pd
+import base64
+import streamlit.components.v1 as components
+from openai import OpenAI
