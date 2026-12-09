@@ -149,6 +149,7 @@ PAGES = [
     ("Alliance Management", "Member records and announcements"),
     ("Officer Dashboard", "Restricted officer tools"),
     ("Event Centre", "Built-in Kingshot event calendar"),
+    ("HUMAN AI Assistant", "Your NCL alliance assistant"),
 ]
 
 # Sidebar quick navigation
@@ -181,10 +182,16 @@ if st.session_state.page == "Welcome":
     if st.button("ENTER WAR ROOM  →", type="primary", use_container_width=True):
         go("Main Menu")
     st.caption("Alliance Command Centre • All battle timings in UTC")
+    st.info("👋 Hi! I’m HUMAN, your NCL assistant. Welcome to the WAR ROOM!")
+    if st.session_state.get("last_registered_player"):
+        st.success(f"Hi {st.session_state.last_registered_player}! Welcome back to NCL WAR ROOM.")
 
 # ---------------------------- MAIN MENU ----------------------
 elif st.session_state.page == "Main Menu":
     header("Main Menu", "Select a command centre module.")
+    if st.session_state.get("last_registered_player"):
+        st.success(f"👋 Hi {st.session_state.last_registered_player}! Welcome to NCL WAR ROOM.")
+    st.caption("HUMAN says: Hi! Welcome, alliance member. I’m here if you need help.")
     for start in range(0, len(PAGES), 2):
         cols = st.columns(2)
         for j, (name, desc) in enumerate(PAGES[start:start+2]):
@@ -210,7 +217,8 @@ elif st.session_state.page == "Player Sign-Up":
                           (player.strip(), power, event, now_utc().isoformat()))
                 c.execute("INSERT OR IGNORE INTO members(player,power) VALUES(?,?)", (player.strip(), power))
                 c.execute("UPDATE members SET power=? WHERE player=?", (power, player.strip()))
-            st.success(f"{player.strip()} registered for {event}.")
+            st.session_state.last_registered_player = player.strip()
+            st.success(f"👋 Hi {player.strip()}! Welcome to NCL WAR ROOM. Your registration for {event} has been received.")
         except sqlite3.IntegrityError:
             st.error("This player is already registered for this event.")
         except Exception as e:
@@ -533,6 +541,82 @@ elif st.session_state.page == "Officer Dashboard":
             st.rerun()
     back_button()
 
+# ---------------------------- HUMAN AI ASSISTANT -------------
+elif st.session_state.page == "HUMAN AI Assistant":
+    header("HUMAN AI", "Your friendly NCL WAR ROOM assistant.")
+    st.markdown("### 👋 Hi! Welcome to NCL WAR ROOM.")
+    st.write("I'm **HUMAN**. Ask me about Kingshot events, alliance organisation, KvK planning, Swordland or Bear Hunt.")
+
+    api_key = os.getenv("OPENAI_API_KEY", "")
+    model = "gpt-6-luna"
+    try:
+        api_key = st.secrets.get("OPENAI_API_KEY", api_key)
+        model = st.secrets.get("HUMAN_MODEL", model)
+    except Exception:
+        pass
+    if not api_key:
+        st.warning("HUMAN is ready to be connected. Add OPENAI_API_KEY in Streamlit Cloud → Settings → Secrets to activate AI chat and voice input.")
+    else:
+        try:
+            from openai import OpenAI
+            client = OpenAI(api_key=api_key)
+            if "human_messages" not in st.session_state:
+                st.session_state.human_messages = [{"role": "assistant", "content": "Hi! Welcome to NCL WAR ROOM. I'm HUMAN, your alliance assistant. How can I help you today?"}]
+            for msg in st.session_state.human_messages:
+                with st.chat_message(msg["role"]):
+                    st.markdown(msg["content"])
+            prompt = st.chat_input("Ask HUMAN anything...")
+            voice_file = st.audio_input("Or speak to HUMAN")
+            if voice_file is not None and st.session_state.get("human_audio_bytes") != voice_file.getvalue():
+                st.session_state.human_audio_bytes = voice_file.getvalue()
+                try:
+                    transcript = client.audio.transcriptions.create(
+                        model="gpt-transcribe",
+                        file=("voice_input.wav", voice_file.getvalue(), "audio/wav"),
+                    )
+                    prompt = transcript.text
+                    if prompt:
+                        st.info(f"You said: {prompt}")
+                except Exception as e:
+                    st.error(f"Voice transcription failed: {e}")
+            if prompt:
+                st.session_state.human_messages.append({"role": "user", "content": prompt})
+                instructions = (
+                    "You are HUMAN, the friendly AI assistant inside NCL WAR ROOM, a Kingshot alliance command centre. "
+                    "Greet users warmly, be concise and practical, explain game strategy clearly, and never invent live game schedules or facts. "
+                    "When unsure, say so. All alliance battle timings should be expressed in UTC unless asked otherwise."
+                )
+                with st.chat_message("assistant"):
+                    with st.spinner("HUMAN is thinking..."):
+                        response = client.responses.create(
+                            model=model,
+                            instructions=instructions,
+                            input=[{"role": m["role"], "content": m["content"]} for m in st.session_state.human_messages[-12:]],
+                            max_output_tokens=500,
+                        )
+                        answer = response.output_text
+                        st.markdown(answer)
+                        st.session_state.human_messages.append({"role": "assistant", "content": answer})
+                        safe_text = json.dumps(answer)
+                        html = """
+                        <div style="display:flex;gap:8px;align-items:center;font-family:Arial;color:#ddd">
+                        <button id="humanSpeak" style="background:#c6a45d;color:#111;border:0;border-radius:8px;padding:9px 14px;font-weight:bold">Play HUMAN voice</button>
+                        <button id="humanStop" style="background:#30343d;color:#fff;border:0;border-radius:8px;padding:9px 14px">Stop</button></div>
+                        <script>
+                        const msg = __HUMAN_TEXT__;
+                        document.getElementById('humanSpeak').onclick = () => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(msg); u.rate=1; speechSynthesis.speak(u); };
+                        document.getElementById('humanStop').onclick = () => speechSynthesis.cancel();
+                        </script>
+                        """.replace("__HUMAN_TEXT__", safe_text)
+                        st.components.v1.html(html, height=55)
+            if st.button("Clear HUMAN chat"):
+                st.session_state.human_messages = []
+                st.session_state.pop("human_audio_bytes", None)
+                st.rerun()
+        except Exception as e:
+            st.error(f"HUMAN could not start: {e}")
+    back_button()
+
 # ---------------------------- FALLBACK -----------------------
 else:
     st.error("Page not found.")
@@ -540,8 +624,3 @@ else:
 
 st.markdown("---")
 st.caption("NCL WAR ROOM • Kingshot Alliance Command Centre • All battle timings in UTC")
-import streamlit as st
-import pandas as pd
-import base64
-import streamlit.components.v1 as components
-from openai import OpenAI
