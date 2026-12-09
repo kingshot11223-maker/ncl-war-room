@@ -1,657 +1,542 @@
-
 import streamlit as st
 import pandas as pd
+import sqlite3
 import re
-from datetime import datetime, timedelta
+import os
+import json
+from datetime import datetime, date, time, timedelta, timezone
+from pathlib import Path
 
+# ============================================================
+# NCL WAR ROOM | Streamlit application
+# ============================================================
 st.set_page_config(
     page_title="NCL WAR ROOM",
     page_icon="⚔️",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="collapsed",
 )
 
+DB_PATH = Path(os.getenv("NCL_DB_PATH", "ncl_war_room.db"))
+UTC = timezone.utc
+
+# ---------------------------- DESIGN -------------------------
 st.markdown("""
 <style>
-.stApp {
-    background: linear-gradient(135deg,#0b1020,#151d32 55%,#211b2c);
-    color: #f4f5f7;
-}
-[data-testid="stSidebar"] {background:#101727;}
-h1,h2,h3 {color:#f2c879;}
-div[data-testid="stMetric"] {
-    background:#172238;
-    padding:12px;
-    border-radius:12px;
-}
-div.stButton>button {
-    border:1px solid #c49a4b;
-    border-radius:10px;
-}
+:root { color-scheme: dark; }
+.stApp { background: #0b0d12; color: #edf0f5; }
+[data-testid="stHeader"] { background: rgba(11,13,18,.95); }
+.block-container { max-width: 1180px; padding-top: 2rem; padding-bottom: 3rem; }
+h1,h2,h3 { color: #f4f0e6 !important; letter-spacing: .2px; }
+p, label, span { color: #d7dbe3; }
+.ncl-kicker { color:#c9a45c; font-size:.78rem; letter-spacing:3px; font-weight:800; }
+.ncl-hero { padding: 2.2rem; border:1px solid #3c3425; border-radius:22px;
+ background:linear-gradient(135deg,#171a22 0%,#101218 65%,#211b11 100%); }
+.ncl-hero h1 { font-size: clamp(2.2rem,6vw,4.1rem); margin:.4rem 0; }
+.ncl-sub { color:#aeb5c2; font-size:1.05rem; }
+.ncl-card { background:#141821; border:1px solid #2b303b; padding:1.1rem;
+ border-radius:16px; min-height:112px; }
+.ncl-card-title { color:#e6c477; font-weight:800; font-size:1.05rem; }
+.ncl-muted { color:#9da6b5; font-size:.9rem; }
+div.stButton > button { border-radius:11px; border:1px solid #806b3e;
+ background:#c6a45d; color:#111318; font-weight:800; min-height:2.7rem; }
+div.stButton > button:hover { background:#e0bf78; color:#111318; border-color:#e0bf78; }
+div[data-testid="stMetric"] { background:#141821; border:1px solid #2b303b;
+ padding:12px; border-radius:13px; }
+hr { border-color:#2b303b; }
+section[data-testid="stSidebar"] { background:#10131a; }
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown(
-    "<h1 style='text-align:center'>⚔️ NCL WAR ROOM</h1>",
-    unsafe_allow_html=True
-)
-st.markdown(
-    "<p style='text-align:center;color:#d7c9a4'>"
-    "ALLIANCE COMMAND CENTRE • ALL BATTLE TIMES IN UTC"
-    "</p>",
-    unsafe_allow_html=True
-)
+# ---------------------------- DATABASE -----------------------
+def db():
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
 
+def init_db():
+    with db() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS registrations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player TEXT NOT NULL, power REAL DEFAULT 0, event TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(player,event)
+        );
+        CREATE TABLE IF NOT EXISTS calendar_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL, start_utc TEXT NOT NULL,
+            end_utc TEXT, kingdom TEXT DEFAULT 'All',
+            description TEXT DEFAULT '', source TEXT DEFAULT 'Manual'
+        );
+        CREATE TABLE IF NOT EXISTS members (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player TEXT NOT NULL UNIQUE, power REAL DEFAULT 0,
+            role TEXT DEFAULT 'Member', notes TEXT DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS announcements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL, body TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS officer_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL, body TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        """)
+init_db()
 
-# ---------------- HELPERS ----------------
+# ---------------------------- HELPERS ------------------------
+def now_utc():
+    return datetime.now(UTC)
 
 def parse_power(value):
     s = str(value).strip().upper().replace(",", "").replace(" ", "")
-    multiplier = 1
-
-    if s.endswith("K"):
-        multiplier, s = 1000, s[:-1]
-    elif s.endswith("M"):
-        multiplier, s = 1000000, s[:-1]
-    elif s.endswith("B"):
-        multiplier, s = 1000000000, s[:-1]
-
-    try:
-        return int(float(s) * multiplier)
-    except (ValueError, TypeError):
-        return None
-
+    m = re.fullmatch(r"([0-9]*\.?[0-9]+)([KMB]?)", s)
+    if not m:
+        raise ValueError("Power must be a number, optionally with K, M or B.")
+    n = float(m.group(1))
+    mult = {"": 1, "K": 1_000, "M": 1_000_000, "B": 1_000_000_000}[m.group(2)]
+    return n * mult
 
 def fmt_power(n):
-    if n >= 1000000000:
-        return f"{n / 1000000000:.2f}B"
-    if n >= 1000000:
-        return f"{n / 1000000:.2f}M"
-    if n >= 1000:
-        return f"{n / 1000:.1f}K"
-    return f"{n:,}"
+    n = float(n or 0)
+    if n >= 1_000_000_000: return f"{n/1_000_000_000:.2f}B"
+    if n >= 1_000_000: return f"{n/1_000_000:.2f}M"
+    if n >= 1_000: return f"{n/1_000:.1f}K"
+    return f"{n:,.0f}"
 
+def go(page):
+    st.session_state.page = page
+    st.rerun()
 
-def parse_roster(raw):
-    players = []
+def header(title, subtitle=""):
+    st.markdown(f'<div class="ncl-kicker">NCL ALLIANCE • COMMAND CENTRE</div>', unsafe_allow_html=True)
+    st.title(title)
+    if subtitle: st.caption(subtitle)
 
-    for line in raw.splitlines():
-        bits = re.split(r"\s*[|,\t]\s*|\s+-\s+", line.strip())
+def back_button():
+    if st.button("← Main Menu", key=f"back_{st.session_state.get('page','')}"):
+        go("Main Menu")
 
-        if len(bits) >= 2:
-            name = bits[0].strip()
-            power = parse_power(bits[-1])
+def require_officer():
+    if not st.session_state.get("officer_ok", False):
+        st.warning("Officer access is locked. Enter the officer password to continue.")
+        pw = st.text_input("Officer password", type="password", key="officer_pw")
+        if st.button("Unlock Officer Dashboard"):
+            expected = st.secrets.get("OFFICER_PASSWORD", os.getenv("OFFICER_PASSWORD", "CHANGE-ME"))
+            if pw and pw == expected:
+                st.session_state.officer_ok = True
+                st.rerun()
+            else:
+                st.error("Incorrect password.")
+        st.caption("Set OFFICER_PASSWORD in Streamlit Secrets before deployment. The default CHANGE-ME is only a placeholder.")
+        return False
+    return True
 
-            if name and power and power > 0:
-                players.append({
-                    "Player": name,
-                    "Power": power
-                })
+# ---------------------------- NAVIGATION ---------------------
+if "page" not in st.session_state:
+    st.session_state.page = "Welcome"
+if "officer_ok" not in st.session_state:
+    st.session_state.officer_ok = False
 
-    return players
-
-
-def parse_clock(value):
-    return datetime.strptime(value.strip(), "%H:%M:%S")
-
-
-def utc(value):
-    return value.strftime("%H:%M:%S UTC")
-
-
-def divide_evenly(total, count):
-    base = total // count
-    remainder = total % count
-    return [
-        base + (1 if i < remainder else 0)
-        for i in range(count)
-    ]
-
-
-# ---------------- MENU ----------------
-
-pages = [
-    "🏠 Welcome",
-    "🏰 KvK — NCL Only",
-    "🏰 KvK — ARA + NCL",
-    "🏰 KvK — NCL + OMG",
-    "⚔️ Swordland",
-    "🐻 Bear Hunt",
-    "👥 Alliance Management",
-    "🔒 Officer Notes",
-    "📅 Event Centre"
+PAGES = [
+    ("KvK Command Centre", "Rally timing and battle plans"),
+    ("Swordland", "Automatically balance three teams"),
+    ("Player Sign-Up", "Register for alliance events"),
+    ("Bear Hunt", "Build troop marches"),
+    ("Alliance Management", "Member records and announcements"),
+    ("Officer Dashboard", "Restricted officer tools"),
+    ("Event Centre", "Built-in Kingshot event calendar"),
 ]
 
-page = st.sidebar.radio("COMMAND MENU", pages)
-st.sidebar.caption("NCL WAR ROOM • Prototype build")
+# Sidebar quick navigation
+with st.sidebar:
+    st.markdown("## ⚔️ NCL WAR ROOM")
+    st.caption("Alliance Command Centre")
+    if st.button("Welcome", use_container_width=True): go("Welcome")
+    if st.button("Main Menu", use_container_width=True): go("Main Menu")
+    st.divider()
+    for p, _ in PAGES:
+        if st.button(p, key=f"side_{p}", use_container_width=True):
+            go(p)
+    st.divider()
+    st.caption("All battle times are UTC.")
 
-
-# ---------------- WELCOME ----------------
-
-if page == "🏠 Welcome":
-
+# ---------------------------- WELCOME ------------------------
+if st.session_state.page == "Welcome":
     st.markdown("""
-    <div style="padding:35px 24px;border:1px solid #9c7b43;
-    border-radius:22px;background:linear-gradient(120deg,#17243b,#2b2430);
-    text-align:center">
-    <div style="font-size:70px">🛡️</div>
-    <h2>WELCOME TO NCL WAR ROOM</h2>
-    <p style="color:#ead8b1">
-    Plan together. Coordinate precisely. Fight as one.
-    </p>
-    <div style="font-size:42px">⚔️ 🏰 ⚔️</div>
+    <div class="ncl-hero">
+      <div class="ncl-kicker">EXCLUSIVE ALLIANCE COMMAND CENTRE</div>
+      <h1>⚔️ NCL WAR ROOM</h1>
+      <div class="ncl-sub">One platform. Every event. One alliance.</div>
+      <p style="color:#b8bec9;margin-top:1.2rem;max-width:650px">
+      Coordinate KvK rallies, organise Swordland teams, prepare Bear Hunt marches,
+      register for events and manage alliance operations in one place.
+      </p>
     </div>
     """, unsafe_allow_html=True)
+    st.write("")
+    if st.button("ENTER WAR ROOM  →", type="primary", use_container_width=True):
+        go("Main Menu")
+    st.caption("Alliance Command Centre • All battle timings in UTC")
 
-    st.info("Choose a module from the command menu.")
+# ---------------------------- MAIN MENU ----------------------
+elif st.session_state.page == "Main Menu":
+    header("Main Menu", "Select a command centre module.")
+    for start in range(0, len(PAGES), 2):
+        cols = st.columns(2)
+        for j, (name, desc) in enumerate(PAGES[start:start+2]):
+            with cols[j]:
+                st.markdown(f'<div class="ncl-card"><div class="ncl-card-title">{name}</div><div class="ncl-muted">{desc}</div></div>', unsafe_allow_html=True)
+                if st.button(f"Open {name} →", key=f"open_{name}", use_container_width=True):
+                    go(name)
 
-    a, b, c = st.columns(3)
-    a.metric("KvK", "3 plans", "UTC rally calculator")
-    b.metric("Swordland", "3 teams", "Power balancing")
-    c.metric("Bear Hunt", "95,000", "Default march capacity")
-
-
-# ---------------- KVK ----------------
-
-elif page.startswith("🏰 KvK"):
-
-    alliance = page.replace("🏰 KvK — ", "")
-
-    st.header(f"🏰 KvK Command Centre — {alliance}")
-
-    st.caption(
-        "All times are UTC. Enter the observed rally call time "
-        "to calculate its expected arrival."
-    )
-
-    st.subheader("Rally arrival calculator")
-
-    c1, c2 = st.columns(2)
-
-    with c1:
-        minutes = st.number_input(
-            "March duration — minutes",
-            min_value=0,
-            max_value=120,
-            value=5,
-            key=f"minutes_{alliance}"
-        )
-
-    with c2:
-        seconds = st.number_input(
-            "March duration — seconds",
-            min_value=0,
-            max_value=59,
-            value=10,
-            key=f"seconds_{alliance}"
-        )
-
-    duration = timedelta(
-        minutes=int(minutes),
-        seconds=int(seconds)
-    )
-
-    st.info(
-        f"Current march duration: {int(minutes):02d}:"
-        f"{int(seconds):02d}"
-    )
-
-    call = st.text_input(
-        "Rally call time (HH:MM:SS UTC)",
-        "12:00:00",
-        key=f"call_{alliance}"
-    )
-
-    if st.button("Calculate arrival", key=f"arrival_{alliance}"):
-
+# ---------------------------- PLAYER SIGN-UP -----------------
+elif st.session_state.page == "Player Sign-Up":
+    header("Player Sign-Up", "Register yourself for upcoming alliance events.")
+    with st.form("registration_form"):
+        player = st.text_input("Player name")
+        power_text = st.text_input("Player power (example: 85M)")
+        event = st.selectbox("Event", ["Swordland", "Bear Hunt", "KvK"])
+        submitted = st.form_submit_button("Register")
+    if submitted:
         try:
-            arrival = parse_clock(call) + duration
+            if not player.strip(): raise ValueError("Enter your player name.")
+            power = parse_power(power_text) if power_text.strip() else 0
+            with db() as c:
+                c.execute("INSERT INTO registrations(player,power,event,created_at) VALUES(?,?,?,?)",
+                          (player.strip(), power, event, now_utc().isoformat()))
+                c.execute("INSERT OR IGNORE INTO members(player,power) VALUES(?,?)", (player.strip(), power))
+                c.execute("UPDATE members SET power=? WHERE player=?", (power, player.strip()))
+            st.success(f"{player.strip()} registered for {event}.")
+        except sqlite3.IntegrityError:
+            st.error("This player is already registered for this event.")
+        except Exception as e:
+            st.error(str(e))
+    st.subheader("Withdraw registration")
+    with st.form("withdraw_form"):
+        withdraw_name = st.text_input("Player name", key="withdraw_name")
+        withdraw_event = st.selectbox("Event to withdraw from", ["Swordland", "Bear Hunt", "KvK"], key="withdraw_event")
+        withdraw = st.form_submit_button("Withdraw")
+    if withdraw:
+        with db() as c:
+            cur = c.execute("DELETE FROM registrations WHERE lower(player)=lower(?) AND event=?",
+                            (withdraw_name.strip(), withdraw_event))
+        st.success("Registration withdrawn." if cur.rowcount else "No matching registration found.")
+    st.subheader("Current registrations")
+    with db() as c:
+        regs = pd.read_sql_query("SELECT player AS Player, power AS Power, event AS Event, created_at AS 'Registered (UTC)' FROM registrations ORDER BY event, player", c)
+    if regs.empty: st.info("No registrations yet.")
+    else:
+        regs["Power"] = regs["Power"].apply(fmt_power)
+        st.dataframe(regs, use_container_width=True, hide_index=True)
+    back_button()
 
-            st.success("Expected arrival: " + utc(arrival))
-
-        except ValueError:
-            st.error("Use HH:MM:SS format, for example 12:05:30.")
-
-    st.divider()
-
-    st.subheader("Multiple rally arrival timeline")
-
-    st.write(
-        "Enter one rally per line using this format:"
-    )
-
-    st.code(
-        "12:00:00 | Castle | Rally 1\n"
-        "12:00:30 | Castle | Rally 2"
-    )
-
-    raw = st.text_area(
-        "Rally schedule",
-        key=f"schedule_{alliance}",
-        height=120
-    )
-
-    if st.button("Build arrival timeline", key=f"timeline_{alliance}"):
-
-        rows = []
-        errors = []
-
-        for line in raw.splitlines():
-
-            bits = [x.strip() for x in line.split("|")]
-
-            if len(bits) != 3:
-                errors.append(line)
-                continue
-
-            try:
-                called = parse_clock(bits[0])
-                arrived = called + duration
-
-                rows.append({
-                    "Call UTC": utc(called),
-                    "Arrival UTC": utc(arrived),
-                    "Target": bits[1],
-                    "Rally": bits[2],
-                    "_arrival": arrived
-                })
-
-            except ValueError:
-                errors.append(line)
-
-        rows.sort(key=lambda x: x["_arrival"])
-
-        output = []
-
-        for i, row in enumerate(rows):
-
-            output.append({
-                "Call UTC": row["Call UTC"],
-                "Arrival UTC": row["Arrival UTC"],
-                "Target": row["Target"],
-                "Rally": row["Rally"],
-                "Gap from previous": (
-                    "—" if i == 0
-                    else str(row["_arrival"] - rows[i-1]["_arrival"])
-                )
-            })
-
-        if output:
-            st.dataframe(
-                pd.DataFrame(output),
-                use_container_width=True,
-                hide_index=True
-            )
-
-        if errors:
-            st.warning("Check these entries: " + "; ".join(errors))
-
-    st.divider()
-
-    st.subheader("Enemy rally watch")
-
-    enemy_call = st.text_input(
-        "Observed enemy call time (HH:MM:SS UTC)",
-        "12:05:00",
-        key=f"enemy_{alliance}"
-    )
-
-    enemy_minutes = st.number_input(
-        "Enemy march minutes",
-        min_value=0,
-        max_value=120,
-        value=5,
-        key=f"enemy_m_{alliance}"
-    )
-
-    enemy_seconds = st.number_input(
-        "Enemy march seconds",
-        min_value=0,
-        max_value=59,
-        value=10,
-        key=f"enemy_s_{alliance}"
-    )
-
-    if st.button("Estimate enemy arrival", key=f"enemy_calc_{alliance}"):
-
-        try:
-            enemy_arrival = parse_clock(enemy_call) + timedelta(
-                minutes=int(enemy_minutes),
-                seconds=int(enemy_seconds)
-            )
-
-            st.warning("Estimated enemy arrival: " + utc(enemy_arrival))
-
-            st.caption(
-                "This uses the observed enemy call and entered march duration. "
-                "It cannot predict an unknown enemy call."
-            )
-
-        except ValueError:
-            st.error("Use HH:MM:SS format.")
-
-    st.divider()
-
-    st.subheader("Battle plan notes")
-
-    st.text_area(
-        "Objectives / assignments / final orders",
-        key=f"orders_{alliance}",
-        height=150
-    )
-
-
-# ---------------- SWORDLAND ----------------
-
-elif page == "⚔️ Swordland":
-
-    st.header("⚔️ Swordland — Three-Team Power Balancer")
-
-    st.write(
-        "Enter the roster as Name | Power. "
-        "The app distributes the strongest players first "
-        "to keep the three team totals as equal as possible."
-    )
-
-    uploads = st.file_uploader(
-        "Upload roster screenshots for reference",
-        type=["png", "jpg", "jpeg"],
-        accept_multiple_files=True,
-        key="sword_upload"
-    )
-
+# ---------------------------- SWORDLAND ----------------------
+elif st.session_state.page == "Swordland":
+    header("Swordland", "Upload roster screenshots and balance players into three teams by power.")
+    st.info("OCR accuracy depends on screenshot clarity. Review and correct the extracted roster before generating teams.")
+    uploads = st.file_uploader("Upload one or more Swordland roster screenshots", type=["png","jpg","jpeg"], accept_multiple_files=True)
+    extracted = []
     if uploads:
-        st.info(
-            "Screenshots are uploaded for reference. "
-            "Enter the names and powers in the box below; "
-            "this version does not automatically read screenshot text."
-        )
-
-        for image_file in uploads:
-            st.image(image_file, caption=image_file.name, width=250)
-
-    raw = st.text_area(
-        "Player roster — Name | Power",
-        height=180,
-        placeholder=(
-            "Player A | 79.1M\n"
-            "Player B | 50.8M\n"
-            "Player C | 27.5M"
-        )
-    )
-
-    if st.button("Balance into 3 teams"):
-
-        players = parse_roster(raw)
-
-        if len(players) < 3:
-            st.error("Enter at least 3 players with valid power values.")
-
+        try:
+            import pytesseract
+            from PIL import Image
+            for up in uploads:
+                img = Image.open(up).convert("RGB")
+                raw = pytesseract.image_to_string(img)
+                for line in raw.splitlines():
+                    line = line.strip()
+                    # Best-effort pattern: player name followed by a power-like value
+                    match = re.search(r"(.+?)\s+([0-9][0-9,.]*\s*[KMB]?)\s*$", line, re.I)
+                    if match:
+                        name = re.sub(r"^[^A-Za-z0-9]+", "", match.group(1)).strip()
+                        try:
+                            power = parse_power(match.group(2))
+                            if name and len(name) <= 40:
+                                extracted.append({"Player": name, "Power": power})
+                        except Exception:
+                            pass
+            if extracted:
+                st.success(f"Extracted {len(extracted)} possible player rows. Please review them.")
+            else:
+                st.warning("No reliable player rows were detected. Try clearer screenshots or use optional manual entry.")
+        except Exception:
+            st.warning("OCR is not available in this deployment yet. Use optional manual entry or install the dependencies listed with this app.")
+    st.subheader("Review detected players")
+    if extracted:
+        df = pd.DataFrame(extracted).drop_duplicates(subset=["Player"], keep="last")
+    else:
+        df = pd.DataFrame(columns=["Player","Power"])
+    edited = st.data_editor(df, num_rows="dynamic", use_container_width=True, key="sword_editor",
+                            column_config={"Power": st.column_config.NumberColumn("Power (raw)", min_value=0, format="%.0f")})
+    st.caption("Optional fallback: add or correct rows in the table above. Power should be entered as a full number, e.g. 85000000.")
+    if st.button("GENERATE 3 BALANCED TEAMS", type="primary", use_container_width=True):
+        work = edited.copy()
+        if work.empty:
+            st.error("Upload a screenshot or add players using the table.")
         else:
-
+            work["Player"] = work["Player"].astype(str).str.strip()
+            work["Power"] = pd.to_numeric(work["Power"], errors="coerce").fillna(0)
+            work = work[(work["Player"] != "") & (work["Power"] > 0)].sort_values("Power", ascending=False)
             teams = [[], [], []]
-            totals = [0, 0, 0]
-
-            for player in sorted(
-                players,
-                key=lambda x: x["Power"],
-                reverse=True
-            ):
-
-                index = totals.index(min(totals))
-
-                teams[index].append(player)
-                totals[index] += player["Power"]
-
-            st.session_state["sword_teams"] = teams
-            st.session_state["sword_totals"] = totals
-
-    if "sword_teams" in st.session_state:
-
-        teams = st.session_state["sword_teams"]
-        totals = st.session_state["sword_totals"]
-
+            totals = [0.0, 0.0, 0.0]
+            for _, row in work.iterrows():
+                idx = totals.index(min(totals))
+                teams[idx].append((row["Player"], float(row["Power"])))
+                totals[idx] += float(row["Power"])
+            st.session_state.swordland_teams = (teams, totals)
+    if st.session_state.get("swordland_teams"):
+        teams, totals = st.session_state.swordland_teams
+        st.subheader("Balanced team results")
         cols = st.columns(3)
-
         for i, col in enumerate(cols):
-
             with col:
+                st.markdown(f'<div class="ncl-card"><div class="ncl-card-title">TEAM {i+1}</div><div class="ncl-muted">Total power: {fmt_power(totals[i])}</div><h3>{len(teams[i])} players</h3></div>', unsafe_allow_html=True)
+                st.dataframe(pd.DataFrame(teams[i], columns=["Player","Power"]).assign(Power=lambda x:x["Power"].apply(fmt_power)),
+                             use_container_width=True, hide_index=True)
+        st.metric("Difference between strongest and weakest team", fmt_power(max(totals)-min(totals)))
+    back_button()
 
-                st.metric(
-                    f"Team {i+1} total power",
-                    fmt_power(totals[i])
-                )
-
-                team_data = [
-                    {
-                        "Player": p["Player"],
-                        "Power": fmt_power(p["Power"])
-                    }
-                    for p in teams[i]
-                ]
-
-                st.dataframe(
-                    pd.DataFrame(team_data),
-                    use_container_width=True,
-                    hide_index=True
-                )
-
-        st.metric(
-            "Power difference",
-            fmt_power(max(totals) - min(totals))
-        )
-
-
-# ---------------- BEAR HUNT ----------------
-
-elif page == "🐻 Bear Hunt":
-
-    st.header("🐻 Bear Hunt — March Formation Calculator")
-
-    st.caption(
-        "Default march capacity: 95,000 troops. "
-        "Priority: Archers → Cavalry → Infantry."
-    )
-
-    capacity = st.number_input(
-        "Maximum troops per march",
-        min_value=1,
-        max_value=500000,
-        value=95000,
-        step=1000
-    )
-
-    marches = st.number_input(
-        "How many marches?",
-        min_value=1,
-        max_value=20,
-        value=1,
-        step=1
-    )
-
-    st.subheader("Total available troops")
-
-    a, b, c = st.columns(3)
-
-    with a:
-        archers = st.number_input(
-            "Total Archers",
-            min_value=0,
-            value=70000,
-            step=1000
-        )
-
-    with b:
-        cavalry = st.number_input(
-            "Total Cavalry",
-            min_value=0,
-            value=50000,
-            step=1000
-        )
-
-    with c:
-        infantry = st.number_input(
-            "Total Infantry",
-            min_value=0,
-            value=50000,
-            step=1000
-        )
-
-    st.info(
-        "Troops are allocated in priority order, then divided "
-        "as evenly as possible between your marches."
-    )
-
-    if st.button("Calculate Bear formations"):
-
-        march_count = int(marches)
-        march_capacity = int(capacity)
-        total_capacity = march_count * march_capacity
-
-        remaining_capacity = total_capacity
-
-        allocated = {
-            "Archers": min(int(archers), remaining_capacity)
-        }
-
-        remaining_capacity -= allocated["Archers"]
-
-        allocated["Cavalry"] = min(
-            int(cavalry),
-            remaining_capacity
-        )
-
-        remaining_capacity -= allocated["Cavalry"]
-
-        allocated["Infantry"] = min(
-            int(infantry),
-            remaining_capacity
-        )
-
-        archer_rows = divide_evenly(
-            allocated["Archers"], march_count
-        )
-
-        cavalry_rows = divide_evenly(
-            allocated["Cavalry"], march_count
-        )
-
-        infantry_rows = divide_evenly(
-            allocated["Infantry"], march_count
-        )
-
+# ---------------------------- BEAR HUNT ----------------------
+elif st.session_state.page == "Bear Hunt":
+    header("Bear Hunt", "Troop distribution calculator • 95,000 troops maximum per march.")
+    c1,c2,c3 = st.columns(3)
+    with c1: archers = st.number_input("Total archers", min_value=0, step=1000, value=0)
+    with c2: cavalry = st.number_input("Total cavalry", min_value=0, step=1000, value=0)
+    with c3: infantry = st.number_input("Total infantry", min_value=0, step=1000, value=0)
+    marches = st.number_input("Number of marches", min_value=1, max_value=20, value=1, step=1)
+    capacity = 95000
+    if st.button("CALCULATE BEAR MARCHES", type="primary", use_container_width=True):
+        total = int(archers+cavalry+infantry)
+        available = int(marches)*capacity
+        remaining = total
+        # Priority selection: fill total capacity with archers first, then cavalry, then infantry.
+        selected = {}
+        for label, count in [("Archers",int(archers)),("Cavalry",int(cavalry)),("Infantry",int(infantry))]:
+            take = min(count, remaining)
+            selected[label] = take
+            remaining -= take
+        # Spread each troop type as evenly as possible across all requested marches.
         rows = []
+        for i in range(int(marches)):
+            row = {"March":i+1}
+            for label in ["Archers","Cavalry","Infantry"]:
+                q, r = divmod(selected[label], int(marches))
+                row[label] = q + (1 if i < r else 0)
+            row["Total"] = row["Archers"]+row["Cavalry"]+row["Infantry"]
+            row["Free capacity"] = capacity-row["Total"]
+            rows.append(row)
+        st.session_state.bear_result = (rows, total, sum(selected.values()), max(0,total-available))
+    if st.session_state.get("bear_result"):
+        rows,total,used,leftover = st.session_state.bear_result
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        a,b,c = st.columns(3)
+        a.metric("Troops deployed", f"{used:,}")
+        b.metric("Troops not deployed", f"{leftover:,}")
+        c.metric("Total capacity", f"{int(marches)*capacity:,}")
+        st.caption("Priority is applied to the total available march capacity: Archers → Cavalry → Infantry.")
+    back_button()
 
-        for i in range(march_count):
+# ---------------------------- KVK ----------------------------
+elif st.session_state.page == "KvK Command Centre":
+    header("KvK Command Centre", "Rally coordination tools • All times UTC.")
+    plan = st.selectbox("Battle plan", ["NCL Only","ARA + NCL","NCL + OMG"])
+    st.markdown(f"### {plan}")
+    default_duration = 310
+    duration = st.number_input("March duration (seconds)", min_value=1, value=default_duration, step=1,
+                               help="Default 310 seconds = 5 minutes 10 seconds.")
+    st.caption(f"Current march duration: {int(duration)//60}:{int(duration)%60:02d}")
+    tab1,tab2,tab3 = st.tabs(["Call → Arrival","Desired Arrival → Call","Rally Timeline"])
+    with tab1:
+        call_time = st.time_input("Rally call time (UTC)", value=time(12,0,0), key="call_time")
+        call_date = st.date_input("Call date (UTC)", value=date.today(), key="call_date")
+        dt = datetime.combine(call_date,call_time,tzinfo=UTC)
+        arrival = dt+timedelta(seconds=int(duration))
+        st.success(f"Expected arrival: {arrival.strftime('%Y-%m-%d %H:%M:%S')} UTC")
+    with tab2:
+        desired_time = st.time_input("Desired arrival time (UTC)", value=time(12,5,10), key="desired_time")
+        desired_date = st.date_input("Arrival date (UTC)", value=date.today(), key="desired_date")
+        target = datetime.combine(desired_date,desired_time,tzinfo=UTC)
+        call = target-timedelta(seconds=int(duration))
+        st.success(f"Call rally at: {call.strftime('%Y-%m-%d %H:%M:%S')} UTC")
+    with tab3:
+        st.caption("Enter rally call times, one per line, using HH:MM:SS. Each arrival is calculated automatically.")
+        raw = st.text_area("Rally call times (UTC)", value="12:00:00\n12:01:00\n12:02:00", height=110)
+        base_date = st.date_input("Timeline date (UTC)", value=date.today(), key="timeline_date")
+        entries=[]
+        for line in raw.splitlines():
+            s=line.strip()
+            if not s: continue
+            try:
+                t=datetime.strptime(s,"%H:%M:%S").time()
+                called=datetime.combine(base_date,t,tzinfo=UTC)
+                entries.append(called+timedelta(seconds=int(duration)))
+            except ValueError:
+                st.warning(f"Could not read time: {s}")
+        entries.sort()
+        if entries:
+            timeline=[]
+            previous=None
+            for i,arr in enumerate(entries,1):
+                gap=(arr-previous).total_seconds() if previous else None
+                timeline.append({"Rally":i,"Arrival (UTC)":arr.strftime("%H:%M:%S"),"Gap from previous (sec)":gap})
+                previous=arr
+            st.dataframe(pd.DataFrame(timeline),use_container_width=True,hide_index=True)
+    st.subheader("Enemy rally arrival estimator")
+    ec1,ec2=st.columns(2)
+    with ec1: enemy_call = st.time_input("Observed enemy call time (UTC)", value=time(12,0), key="enemy_call")
+    with ec2: enemy_duration = st.number_input("Estimated enemy march duration (seconds)", min_value=1, value=310, key="enemy_duration")
+    enemy_dt=datetime.combine(date.today(),enemy_call,tzinfo=UTC)+timedelta(seconds=int(enemy_duration))
+    st.info(f"Estimated enemy arrival: {enemy_dt.strftime('%H:%M:%S')} UTC (based on the times entered).")
+    st.caption("This estimates arrival from an observed call; it cannot predict an enemy rally call that has not happened.")
+    back_button()
 
-            total = (
-                archer_rows[i]
-                + cavalry_rows[i]
-                + infantry_rows[i]
-            )
+# ---------------------------- EVENT CENTRE -------------------
+elif st.session_state.page == "Event Centre":
+    header("Kingshot Event Calendar", "Built into NCL WAR ROOM • All event times are UTC.")
+    kingdom = st.text_input("Kingdom number", value="2080")
+    st.caption("Event dates are not invented or automatically verified. Add confirmed schedules below or import a CSV from a trusted source.")
+    with st.form("add_event"):
+        title = st.text_input("Event name")
+        event_date = st.date_input("Start date (UTC)", value=date.today())
+        event_time = st.time_input("Start time (UTC)", value=time(12,0))
+        end_date = st.date_input("End date (UTC)", value=date.today())
+        end_time = st.time_input("End time (UTC)", value=time(13,0))
+        desc = st.text_area("Description / reminder")
+        add = st.form_submit_button("Add event")
+    if add:
+        if not title.strip(): st.error("Enter an event name.")
+        else:
+            start_dt=datetime.combine(event_date,event_time,tzinfo=UTC).isoformat()
+            end_dt=datetime.combine(end_date,end_time,tzinfo=UTC).isoformat()
+            with db() as c:
+                c.execute("INSERT INTO calendar_events(title,start_utc,end_utc,kingdom,description) VALUES(?,?,?,?,?)",
+                          (title.strip(),start_dt,end_dt,kingdom.strip(),desc.strip()))
+            st.success("Event added to the built-in calendar.")
+    st.subheader("Import calendar CSV")
+    st.caption("CSV columns: title,start_utc,end_utc,kingdom,description. Times should be ISO format with UTC, for example 2026-12-10T12:00:00+00:00.")
+    csv_file=st.file_uploader("Upload event CSV",type=["csv"],key="calendar_csv")
+    if csv_file:
+        try:
+            imp=pd.read_csv(csv_file)
+            required={"title","start_utc"}
+            if not required.issubset(set(imp.columns)): st.error("CSV must include title and start_utc columns.")
+            elif st.button("Import CSV events"):
+                with db() as c:
+                    for _,r in imp.iterrows():
+                        c.execute("INSERT INTO calendar_events(title,start_utc,end_utc,kingdom,description,source) VALUES(?,?,?,?,?,?)",
+                                  (str(r["title"]),str(r["start_utc"]),str(r.get("end_utc","")),str(r.get("kingdom","All")),str(r.get("description","")),"CSV"))
+                st.success(f"Imported {len(imp)} events.")
+        except Exception as e: st.error(f"Could not read CSV: {e}")
+    with db() as c:
+        events=pd.read_sql_query("SELECT * FROM calendar_events WHERE kingdom IN (?, 'All') ORDER BY start_utc",c,params=(kingdom.strip(),))
+    if not events.empty:
+        events["Start (UTC)"]=pd.to_datetime(events["start_utc"],utc=True,errors="coerce")
+        events["End (UTC)"]=pd.to_datetime(events["end_utc"],utc=True,errors="coerce")
+        view=st.radio("Calendar view",["Upcoming list","Monthly"],horizontal=True)
+        if view=="Upcoming list":
+            upcoming=events[events["Start (UTC)"]>=pd.Timestamp.now(tz="UTC")]
+            for _,e in upcoming.iterrows():
+                st.markdown(f'<div class="ncl-card"><div class="ncl-card-title">{e["title"]}</div><div class="ncl-muted">{e["Start (UTC)"].strftime("%d %b %Y • %H:%M UTC") if pd.notna(e["Start (UTC)"]) else e["start_utc"]}</div><p>{e["description"]}</p></div>',unsafe_allow_html=True)
+                st.write("")
+        else:
+            month=st.date_input("Choose month",value=date.today().replace(day=1),key="calendar_month")
+            month_events=events[(events["Start (UTC)"].dt.month==month.month)&(events["Start (UTC)"].dt.year==month.year)]
+            st.dataframe(month_events[["title","Start (UTC)","End (UTC)","description"]],use_container_width=True,hide_index=True)
+        with st.expander("Delete an event"):
+            choices={f'{r["title"]} | {r["start_utc"]}':int(r["id"]) for _,r in events.iterrows()}
+            if choices:
+                selected=st.selectbox("Select event",list(choices.keys()))
+                if st.button("Delete selected event"):
+                    with db() as c: c.execute("DELETE FROM calendar_events WHERE id=?",(choices[selected],))
+                    st.rerun()
+    else: st.info("No events saved for this kingdom yet. Add a confirmed event or import a schedule.")
+    back_button()
 
-            rows.append({
-                "March": i + 1,
-                "Archers": archer_rows[i],
-                "Cavalry": cavalry_rows[i],
-                "Infantry": infantry_rows[i],
-                "Total": total,
-                "Free capacity": march_capacity - total
-            })
+# ---------------------------- ALLIANCE MANAGEMENT ------------
+elif st.session_state.page == "Alliance Management":
+    header("Alliance Management", "Member records and alliance announcements.")
+    with st.form("member_form"):
+        mname=st.text_input("Player name")
+        mpower=st.text_input("Power (example: 85M)")
+        mrole=st.selectbox("Role",["Member","R4","R5"])
+        mnotes=st.text_input("Notes")
+        save_member=st.form_submit_button("Save member")
+    if save_member:
+        try:
+            power=parse_power(mpower) if mpower.strip() else 0
+            with db() as c:
+                c.execute("""INSERT INTO members(player,power,role,notes) VALUES(?,?,?,?)
+                ON CONFLICT(player) DO UPDATE SET power=excluded.power,role=excluded.role,notes=excluded.notes""",
+                (mname.strip(),power,mrole,mnotes))
+            st.success("Member record saved.")
+        except Exception as e: st.error(str(e))
+    with db() as c:
+        members=pd.read_sql_query("SELECT player AS Player,power AS Power,role AS Role,notes AS Notes FROM members ORDER BY power DESC",c)
+    if not members.empty:
+        members["Power"]=members["Power"].apply(fmt_power)
+        st.subheader("Alliance roster")
+        st.dataframe(members,use_container_width=True,hide_index=True)
+    st.subheader("Announcements")
+    with st.form("announcement_form"):
+        atitle=st.text_input("Announcement title")
+        abody=st.text_area("Announcement")
+        post=st.form_submit_button("Publish announcement")
+    if post and atitle.strip() and abody.strip():
+        with db() as c:
+            c.execute("INSERT INTO announcements(title,body,created_at) VALUES(?,?,?)",
+                      (atitle.strip(),abody.strip(),now_utc().isoformat()))
+        st.success("Announcement saved.")
+    with db() as c:
+        anns=pd.read_sql_query("SELECT title,body,created_at FROM announcements ORDER BY id DESC",c)
+    for _,a in anns.iterrows():
+        st.markdown(f"**{a['title']}**")
+        st.write(a["body"])
+        st.caption(a["created_at"]+" UTC")
+        st.divider()
+    back_button()
 
-        st.subheader("Your march formations")
+# ---------------------------- OFFICER DASHBOARD --------------
+elif st.session_state.page == "Officer Dashboard":
+    header("Officer Dashboard", "Restricted tools for authorised R4/R5 officers.")
+    if require_officer():
+        with db() as c:
+            regs=pd.read_sql_query("SELECT player,power,event,created_at FROM registrations ORDER BY event,player",c)
+        st.subheader("Event registrations")
+        if regs.empty: st.info("No registrations yet.")
+        else:
+            regs["power"]=regs["power"].apply(fmt_power)
+            st.dataframe(regs,use_container_width=True,hide_index=True)
+            st.download_button("Download registrations CSV",regs.to_csv(index=False).encode("utf-8"),"ncl_registrations.csv","text/csv")
+        st.subheader("Officer notes")
+        with st.form("officer_note"):
+            nt=st.text_input("Note title")
+            nb=st.text_area("Private officer note")
+            save_note=st.form_submit_button("Save note")
+        if save_note and nt.strip() and nb.strip():
+            with db() as c:
+                c.execute("INSERT INTO officer_notes(title,body,created_at) VALUES(?,?,?)",
+                          (nt.strip(),nb.strip(),now_utc().isoformat()))
+            st.success("Note saved.")
+        with db() as c:
+            notes=pd.read_sql_query("SELECT title,body,created_at FROM officer_notes ORDER BY id DESC",c)
+        for _,n in notes.iterrows():
+            st.markdown(f"**{n['title']}**")
+            st.write(n["body"])
+            st.caption(n["created_at"]+" UTC")
+            st.divider()
+        if st.button("Lock Officer Dashboard"):
+            st.session_state.officer_ok=False
+            st.rerun()
+    back_button()
 
-        st.dataframe(
-            pd.DataFrame(rows),
-            use_container_width=True,
-            hide_index=True
-        )
+# ---------------------------- FALLBACK -----------------------
+else:
+    st.error("Page not found.")
+    if st.button("Return to Welcome"): go("Welcome")
 
-        st.metric(
-            "Total troops assigned",
-            f"{sum(row['Total'] for row in rows):,}"
-        )
-
-        st.write("**Troops allocated by priority**")
-
-        st.write({
-            "Archers": f"{allocated['Archers']:,}",
-            "Cavalry": f"{allocated['Cavalry']:,}",
-            "Infantry": f"{allocated['Infantry']:,}"
-        })
-
-        left = {
-            "Archers": int(archers) - allocated["Archers"],
-            "Cavalry": int(cavalry) - allocated["Cavalry"],
-            "Infantry": int(infantry) - allocated["Infantry"]
-        }
-
-        st.write("**Troops remaining:**")
-
-        st.write({
-            key: f"{value:,}"
-            for key, value in left.items()
-        })
-
-        st.caption(
-            "No player names are used in Bear Hunt. "
-            "Every march stays within its troop capacity."
-        )
-
-
-# ---------------- ALLIANCE MANAGEMENT ----------------
-
-elif page == "👥 Alliance Management":
-
-    st.header("👥 Alliance Management")
-
-    st.warning(
-        "Prototype module: information entered here "
-        "is not stored in a shared secure database."
-    )
-
-    st.text_area("Alliance member / roster notes", height=180)
-
-
-# ---------------- OFFICER NOTES ----------------
-
-elif page == "🔒 Officer Notes":
-
-    st.header("🔒 R4 / R5 Officer Notes")
-
-    st.warning(
-        "This is not a secure private chat. "
-        "Do not enter confidential information here."
-    )
-
-    st.text_area("Officer notes", height=220)
-
-
-# ---------------- EVENT CENTRE ----------------
-
-elif page == "📅 Event Centre":
-
-    st.header("📅 Kingshot Event Centre")
-
-    kingdom = st.number_input(
-        "Kingdom number",
-        min_value=1,
-        max_value=99999,
-        value=2080
-    )
-
-    st.markdown(
-        f"[Open Kingdom {int(kingdom)} community calendar]"
-        f"(https://kingshot.net/calendar?kingdom={int(kingdom)})"
-    )
-
-    st.caption(
-        "Community calendar only. Verify event dates in-game."
-    )
-
-    st.text_area("Alliance event reminders (UTC)", height=160)
-
-
-# ---------------- FOOTER ----------------
-
-st.sidebar.divider()
-st.sidebar.caption("⚔️ NCL WAR ROOM • Prototype")
+st.markdown("---")
+st.caption("NCL WAR ROOM • Kingshot Alliance Command Centre • All battle timings in UTC")
