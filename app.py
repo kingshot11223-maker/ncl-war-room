@@ -139,8 +139,8 @@ def require_officer():
 
 def get_openai_settings():
     key = os.getenv("OPENAI_API_KEY", "")
-    model = os.getenv("HUMAN_MODEL", "gpt-6-luna")
-    vision_model = os.getenv("HUMAN_VISION_MODEL", "gpt-6.1-terra")
+    model = os.getenv("HUMAN_MODEL", "gpt-4.1-mini")
+    vision_model = os.getenv("HUMAN_VISION_MODEL", "gpt-4.1-mini")
     try:
         key = st.secrets.get("OPENAI_API_KEY", key)
         model = st.secrets.get("HUMAN_MODEL", model)
@@ -185,12 +185,13 @@ def ask_human(question, page_context="General NCL WAR ROOM", history=None):
     client, model, _ = human_client()
     if client is None:
         return "I'm here! 💛 My AI brain needs the OpenAI API key to be connected first. An officer can add OPENAI_API_KEY in Streamlit Cloud → Manage app → Settings → Secrets."
-    messages = (history or [])[-8:] + [{"role":"user", "content":f"Current website section: {page_context}. Player's question: {question}"}]
+    player_name = st.session_state.get("last_registered_player", "")
+    messages = (history or [])[-8:] + [{"role":"user", "content":f"Current website section: {page_context}. Player name: {player_name or 'not provided'}. Help with this section and explain relevant controls/calculations. Player's question: {question}"}]
     try:
         response = client.responses.create(model=model, instructions=HUMAN_SYSTEM, input=messages, max_output_tokens=650)
         return response.output_text.strip() or "Oops, I couldn't form a reply just now. Try asking me again? 💛"
     except Exception as exc:
-        return f"I hit a little technical snag: {exc}. Please check the HUMAN model/API settings and try again."
+        return "Oopsie, I could not reach my AI brain just now. 💛 Please ask an officer to check the OpenAI API key, API billing, and HUMAN_MODEL setting in Streamlit Secrets. The recommended model is gpt-4.1-mini."
 
 # ---------------------------- NAVIGATION ---------------------
 if "page" not in st.session_state:
@@ -224,17 +225,24 @@ with st.sidebar:
 
 # ---------------------------- WELCOME ------------------------
 if st.session_state.page == "Welcome":
-    st.markdown("""
-    <div class="ncl-hero">
-      <div class="ncl-kicker">EXCLUSIVE ALLIANCE COMMAND CENTRE</div>
-      <h1>⚔️ NCL WAR ROOM</h1>
-      <div class="ncl-sub">One platform. Every event. One alliance.</div>
-      <p style="color:#b8bec9;margin-top:1.2rem;max-width:650px">
-      Coordinate KvK rallies, organise Swordland teams, prepare Bear Hunt marches,
-      register for events and manage alliance operations in one place.
-      </p>
-    </div>
-    """, unsafe_allow_html=True)
+    hero_path = Path(__file__).parent / "assets" / "ncl_welcome_banner.png"
+    if hero_path.exists():
+        hero_b64 = base64.b64encode(hero_path.read_bytes()).decode("ascii")
+        st.markdown(f"""
+        <div style="position:relative;overflow:hidden;border:1px solid #65502c;border-radius:22px;min-height:390px;background:#10131a">
+          <img src="data:image/png;base64,{hero_b64}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.78" />
+          <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(7,10,16,.94) 0%,rgba(7,10,16,.66) 48%,rgba(7,10,16,.12) 100%)"></div>
+          <div style="position:relative;padding:clamp(28px,6vw,64px);max-width:780px">
+            <div style="color:#e4c477;font-size:.78rem;letter-spacing:3px;font-weight:800">EXCLUSIVE ALLIANCE COMMAND CENTRE</div>
+            <h1 style="font-size:clamp(2.4rem,7vw,4.7rem);line-height:1.02;margin:.65rem 0;color:#fff">⚔️ NCL<br>WAR ROOM</h1>
+            <div style="font-size:1.15rem;color:#f0dfb7;font-weight:600">One platform. Every event. One alliance.</div>
+            <p style="color:#e0e3e9;margin-top:1.2rem;max-width:560px">Coordinate KvK rallies, organise Swordland teams, prepare Bear Hunt marches, register for events and manage alliance operations in one place.</p>
+            <div style="display:inline-block;margin-top:8px;padding:8px 13px;border:1px solid rgba(226,193,122,.6);border-radius:30px;color:#f3d99e;font-size:.8rem;letter-spacing:1px">NCL ALLIANCE • BATTLE READY</div>
+          </div>
+        </div>
+        """, unsafe_allow_html=True)
+    else:
+        st.markdown('<div class="ncl-hero"><div class="ncl-kicker">EXCLUSIVE ALLIANCE COMMAND CENTRE</div><h1>⚔️ NCL WAR ROOM</h1><div class="ncl-sub">One platform. Every event. One alliance.</div></div>', unsafe_allow_html=True)
     st.write("")
     if st.button("ENTER WAR ROOM  →", type="primary", use_container_width=True):
         go("Main Menu")
@@ -412,15 +420,15 @@ elif st.session_state.page == "Swordland":
 
 # ---------------------------- BEAR HUNT ----------------------
 elif st.session_state.page == "Bear Hunt":
-    header("Bear Hunt March Builder", "95,000 troops maximum per march • Archer → Cavalry → Infantry")
-    st.info("Each march is filled in your chosen priority: Archers first, then Cavalry, then Infantry. No player names are needed.")
+    header("Bear Hunt March Builder", "Set your own march capacity • Archer → Cavalry → Infantry")
+    st.info("Choose the march capacity shown in your own game. HUMAN will use that limit for every march. Priority: Archers → Cavalry → Infantry. No player names are needed.")
     c1,c2,c3=st.columns(3)
     with c1: archers=st.number_input("Total archers",min_value=0,step=1000,value=0,key="bear_archers_v3")
     with c2: cavalry=st.number_input("Total cavalry",min_value=0,step=1000,value=0,key="bear_cavalry_v3")
     with c3: infantry=st.number_input("Total infantry",min_value=0,step=1000,value=0,key="bear_infantry_v3")
     marches=st.number_input("Number of marches",min_value=1,max_value=20,value=1,step=1,key="bear_marches_v3")
-    capacity=95000
-    st.metric("Maximum capacity per march",f"{capacity:,}")
+    capacity=st.number_input("Your march capacity (set it yourself)",min_value=1,max_value=2_000_000,value=95000,step=1000,help="Enter the maximum troop count your own march can carry. This is not fixed at 95,000.",key="bear_custom_capacity_v4")
+    st.metric("Your selected capacity per march",f"{int(capacity):,}")
     if st.button("CALCULATE MARCHES",type="primary",use_container_width=True):
         remaining={"Archers":int(archers),"Cavalry":int(cavalry),"Infantry":int(infantry)}
         rows=[]
@@ -442,7 +450,7 @@ elif st.session_state.page == "Bear Hunt":
         b.metric("Troops remaining",f"{result['leftover']:,}")
         c.metric("Combined capacity",f"{result['capacity']:,}")
         st.caption("Remaining by type: "+" • ".join(f"{k}: {v:,}" for k,v in result["remaining"].items()))
-        if all(r["Total"]<=95000 for r in result["rows"]): st.success("Capacity check passed — every march is within 95,000.")
+        if all(r["Total"]<=result["capacity"]//len(result["rows"]) for r in result["rows"]): st.success(f"Capacity check passed — every march is within your selected limit of {result['capacity']//len(result['rows']):,}.")
         else: st.error("Capacity check failed. Please report this calculation issue.")
     back_button()
 
@@ -747,7 +755,7 @@ if st.session_state.page == "HUMAN AI Assistant":
         client,_,_=human_client()
         if client:
             try:
-                transcript=client.audio.transcriptions.create(model="gpt-live-transcribe",file=("human_question.wav",audio.getvalue(),audio.type or "audio/wav"))
+                transcript=client.audio.transcriptions.create(model="gpt-4o-mini-transcribe",file=("human_question.wav",audio.getvalue(),audio.type or "audio/wav"))
                 q=transcript.text.strip()
                 if q:
                     st.info(f"I heard: {q}")
