@@ -5,6 +5,7 @@ import re
 import os
 import json
 import base64
+import hashlib
 from datetime import datetime, date, time, timedelta, timezone
 from pathlib import Path
 import streamlit.components.v1 as components
@@ -325,97 +326,225 @@ elif st.session_state.page == "Player Sign-Up":
 
 # ---------------------------- SWORDLAND ----------------------
 elif st.session_state.page == "Swordland":
-    header("Swordland Team Builder", "Screenshot-assisted roster • three balanced teams • separate substitutes")
-    st.markdown("Upload the Swordland sign-up roster. HUMAN can read player names, squad power and Join / Substitute status when the AI key is connected.")
-    uploads = st.file_uploader("Upload one or more Swordland roster screenshots", type=["png","jpg","jpeg"], accept_multiple_files=True, key="sword_uploads_v3")
-    if "sword_roster_rows" not in st.session_state:
-        st.session_state.sword_roster_rows = []
-    if uploads and st.button("READ SCREENSHOTS WITH HUMAN", type="primary", use_container_width=True):
-        client, _, vision_model = human_client()
-        if client is None:
-            st.error("Connect OPENAI_API_KEY in Streamlit Secrets to enable screenshot reading. You can still enter or paste players manually below.")
-        else:
-            rows=[]
-            try:
-                for up in uploads:
-                    raw=up.getvalue()
-                    mime=up.type or "image/png"
-                    b64=base64.b64encode(raw).decode("ascii")
-                    prompt=("Read this Kingshot Swordland roster screenshot. Rows are vertically stacked. "
-                            "Extract each player's exact visible name, squad power (full numeric value if shown as K/M/B), "
-                            "and status. Status must be Join if the green Join tick is selected, Substitute if the yellow Substitute tick is selected, "
-                            "otherwise Unknown. Do not guess unreadable values. Return ONLY valid JSON: "
-                            "{\\\"players\\\":[{\\\"name\\\":\\\"...\\\",\\\"power\\\":123000000,\\\"status\\\":\\\"Join|Substitute|Unknown\\\",\\\"confidence\\\":0.0,\\\"note\\\":\\\"...\\\"}]}.")
-                    resp=client.responses.create(model=vision_model, input=[{"role":"user","content":[
-                        {"type":"input_text","text":prompt},
-                        {"type":"input_image","image_url":f"data:{mime};base64,{b64}"}
-                    ]}], max_output_tokens=2500)
-                    raw_text=resp.output_text.strip()
-                    raw_text=re.sub(r"^```(?:json)?|```$", "", raw_text, flags=re.I|re.M).strip()
-                    parsed=json.loads(raw_text)
-                    rows.extend(parsed.get("players",[]))
-                clean=[]; seen=set()
-                for r in rows:
-                    name=str(r.get("name","")).strip()
-                    try: power=parse_power(r.get("power",0))
-                    except Exception: power=0
-                    status=str(r.get("status","Unknown")).title()
-                    if status not in ("Join","Substitute"): status="Unknown"
-                    if name and name.lower() not in seen:
-                        seen.add(name.lower()); clean.append({"Player":name,"Power":int(power),"Status":status,"Confidence":float(r.get("confidence",0) or 0),"Review note":str(r.get("note", ""))})
-                st.session_state.sword_roster_rows=clean
-                st.success(f"HUMAN read {len(clean)} unique player rows. Please review uncertain entries before balancing.")
-            except Exception as exc:
-                st.error(f"HUMAN couldn't reliably read that screenshot: {exc}. You can correct or enter the roster manually below.")
-    st.subheader("Review / correct roster")
-    initial=pd.DataFrame(st.session_state.sword_roster_rows, columns=["Player","Power","Status","Confidence","Review note"])
-    if initial.empty:
-        initial=pd.DataFrame(columns=["Player","Power","Status","Confidence","Review note"])
-    edited=st.data_editor(initial, num_rows="dynamic", use_container_width=True, key="sword_editor_v3",
-        column_config={
-            "Power":st.column_config.NumberColumn("Squad power (full number)",min_value=0,step=1000000,format="%d"),
-            "Status":st.column_config.SelectboxColumn("Registration",options=["Join","Substitute","Unknown"],required=True),
-            "Confidence":st.column_config.NumberColumn("AI confidence",min_value=0,max_value=1,format="%.2f")
-        })
-    st.caption("Example power: enter 79100000 for 79.1M. Only Join players enter the three teams. Substitute players remain in reserve. Resolve Unknown statuses before generating.")
-    if st.button("BALANCE THREE TEAMS", type="primary", use_container_width=True):
-        work=edited.copy()
-        if work.empty:
-            st.error("Add players or upload screenshots first.")
-        else:
-            work["Player"]=work["Player"].fillna("").astype(str).str.strip()
-            work["Power"]=pd.to_numeric(work["Power"],errors="coerce").fillna(0)
-            work["Status"]=work["Status"].fillna("Unknown").astype(str)
-            work=work[(work.Player!="") & (work.Power>0)]
-            if (work.Status=="Unknown").any():
-                st.error("Please set every player's status to Join or Substitute before balancing. HUMAN won't guess.")
+    header("Swordland Team Builder", "Upload screenshots • HUMAN reads both power values • automatic three-team balance")
+    st.markdown("Upload one or more Swordland roster screenshots. HUMAN reads player name, individual power, squad power and the selected Join / Substitute status. Teams are generated automatically after reading.")
+    uploads = st.file_uploader(
+        "Upload Swordland roster screenshot(s)",
+        type=["png", "jpg", "jpeg"],
+        accept_multiple_files=True,
+        key="sword_uploads_auto_v5",
+    )
+    if "sword_roster_rows_v5" not in st.session_state:
+        st.session_state.sword_roster_rows_v5 = []
+    if "sword_upload_signature_v5" not in st.session_state:
+        st.session_state.sword_upload_signature_v5 = ""
+
+    def _power_num(value):
+        try:
+            return max(0, int(parse_power(value)))
+        except Exception:
+            return 0
+
+    def _team_objective(teams, target_individual, target_squad, target_count):
+        # Both power totals matter equally after normalization; player count is a smaller tie-breaker.
+        score = 0.0
+        for team in teams:
+            ti = sum(x["Individual Power"] for x in team)
+            ts = sum(x["Squad Power"] for x in team)
+            n = len(team)
+            score += ((ti - target_individual) / max(target_individual, 1)) ** 2
+            score += ((ts - target_squad) / max(target_squad, 1)) ** 2
+            score += 0.12 * ((n - target_count) / max(target_count, 1)) ** 2
+        return score
+
+    def _balance_both_power(join_rows):
+        players = join_rows.to_dict("records")
+        if not players:
+            return [[], [], []]
+        total_i = sum(int(x["Individual Power"]) for x in players)
+        total_s = sum(int(x["Squad Power"]) for x in players)
+        target_i, target_s, target_n = total_i / 3, total_s / 3, len(players) / 3
+        # Start with the strongest combined profiles, then choose the team that best reduces
+        # the two normalized power gaps and player-count gap.
+        players.sort(key=lambda x: (
+            int(x["Individual Power"]) / max(total_i, 1) + int(x["Squad Power"]) / max(total_s, 1)
+        ), reverse=True)
+        teams = [[], [], []]
+        for player in players:
+            choices = []
+            for idx in range(3):
+                trial = [list(t) for t in teams]
+                trial[idx].append(player)
+                choices.append((_team_objective(trial, target_i, target_s, target_n), len(teams[idx]), idx))
+            teams[min(choices)[2]].append(player)
+        # Improve the initial allocation with pair-swaps between teams.
+        improved = True
+        passes = 0
+        while improved and passes < 8:
+            improved = False
+            passes += 1
+            base = _team_objective(teams, target_i, target_s, target_n)
+            best = (base, None)
+            for a in range(3):
+                for b in range(a + 1, 3):
+                    for ia in range(len(teams[a])):
+                        for ib in range(len(teams[b])):
+                            trial = [list(t) for t in teams]
+                            trial[a][ia], trial[b][ib] = trial[b][ib], trial[a][ia]
+                            score = _team_objective(trial, target_i, target_s, target_n)
+                            if score + 1e-12 < best[0]:
+                                best = (score, (a, b, ia, ib))
+            if best[1] is not None:
+                a, b, ia, ib = best[1]
+                teams[a][ia], teams[b][ib] = teams[b][ib], teams[a][ia]
+                improved = True
+        return teams
+
+    # Run image reading once for each newly selected set of screenshots, not on every rerun.
+    if uploads:
+        signature = hashlib.sha256(b"".join(u.getvalue() for u in uploads)).hexdigest()
+        if signature != st.session_state.sword_upload_signature_v5:
+            client, _, vision_model = human_client()
+            if client is None:
+                st.error("HUMAN needs the OpenAI connection to read screenshots. Add OPENAI_API_KEY in Streamlit Secrets and ensure the openai package is installed.")
             else:
-                join=work[work.Status=="Join"].sort_values("Power",ascending=False)
-                reserves=work[work.Status=="Substitute"].sort_values("Power",ascending=False)
-                teams=[[],[],[]]; totals=[0.0,0.0,0.0]
-                for _,r in join.iterrows():
-                    idx=min(range(3),key=lambda i:totals[i])
-                    teams[idx].append({"Player":r.Player,"Power":float(r.Power)})
-                    totals[idx]+=float(r.Power)
-                st.session_state.swordland_teams_v3={"teams":teams,"totals":totals,"reserves":reserves[["Player","Power"]].to_dict("records"),"join_count":len(join)}
-    result=st.session_state.get("swordland_teams_v3")
-    if result:
-        st.subheader("Balanced team allocation")
-        cols=st.columns(3)
-        for i,col in enumerate(cols):
-            with col:
-                st.metric(f"TEAM {i+1}",fmt_power(result["totals"][i]),f"{len(result['teams'][i])} players")
-                view=pd.DataFrame(result["teams"][i])
-                if not view.empty: view["Power"]=view["Power"].apply(fmt_power)
-                st.dataframe(view,use_container_width=True,hide_index=True)
-        st.metric("Power difference (strongest vs weakest)",fmt_power(max(result["totals"])-min(result["totals"])))
-        st.subheader(f"Substitute reserve ({len(result['reserves'])})")
-        reserve_df=pd.DataFrame(result["reserves"])
-        if not reserve_df.empty:
-            reserve_df["Power"]=reserve_df["Power"].apply(fmt_power)
-            st.dataframe(reserve_df,use_container_width=True,hide_index=True)
-        else: st.info("No substitutes were listed.")
-        st.download_button("Download team allocation CSV",pd.DataFrame([{"Team":f"Team {i+1}","Player":p["Player"],"Power":p["Power"]} for i,t in enumerate(result["teams"]) for p in t]).to_csv(index=False),"swordland_teams.csv","text/csv")
+                extracted = []
+                try:
+                    progress = st.progress(0, text="HUMAN is reading your Swordland screenshots...")
+                    for image_index, up in enumerate(uploads):
+                        raw_image = up.getvalue()
+                        mime = up.type or "image/png"
+                        b64 = base64.b64encode(raw_image).decode("ascii")
+                        prompt = (
+                            "Read this Kingshot Swordland roster screenshot carefully. Each player is one row. "
+                            "Extract the exact player name, INDIVIDUAL POWER and SQUAD POWER as separate numeric values, "
+                            "and registration status. The individual power is the player's own account/player power; "
+                            "the squad power is the troop/squad power shown for Swordland. Do not confuse them. "
+                            "Status is Join only when the green Join tick is selected, Substitute only when the yellow "
+                            "Substitute tick is selected, otherwise Unknown. Convert K/M/B suffixes to full numbers. "
+                            "Never invent unreadable values; use 0 and explain in note. Return only JSON with this schema: "
+                            "{\"players\":[{\"name\":\"...\",\"individual_power\":123,\"squad_power\":456,"
+                            "\"status\":\"Join|Substitute|Unknown\",\"confidence\":0.0,\"note\":\"...\"}]}"
+                        )
+                        response = client.responses.create(
+                            model=vision_model,
+                            input=[{"role": "user", "content": [
+                                {"type": "input_text", "text": prompt},
+                                {"type": "input_image", "image_url": f"data:{mime};base64,{b64}"},
+                            ]}],
+                            max_output_tokens=3500,
+                        )
+                        output_text = response.output_text.strip()
+                        output_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", output_text, flags=re.I | re.M).strip()
+                        match = re.search(r"\{.*\}", output_text, flags=re.S)
+                        parsed = json.loads(match.group(0) if match else output_text)
+                        extracted.extend(parsed.get("players", []))
+                        progress.progress((image_index + 1) / len(uploads), text=f"Read screenshot {image_index + 1} of {len(uploads)}")
+                    # Merge duplicate names. Keep the row with the most complete/high-confidence data.
+                    merged = {}
+                    for item in extracted:
+                        name = str(item.get("name", "")).strip()
+                        if not name:
+                            continue
+                        row = {
+                            "Player": name,
+                            "Individual Power": _power_num(item.get("individual_power", 0)),
+                            "Squad Power": _power_num(item.get("squad_power", item.get("power", 0))),
+                            "Status": str(item.get("status", "Unknown")).title(),
+                            "Confidence": float(item.get("confidence", 0) or 0),
+                            "Review note": str(item.get("note", "")),
+                        }
+                        if row["Status"] not in ("Join", "Substitute"):
+                            row["Status"] = "Unknown"
+                        key = name.casefold()
+                        old = merged.get(key)
+                        if old is None or (row["Confidence"], row["Individual Power"] > 0, row["Squad Power"] > 0) > (old["Confidence"], old["Individual Power"] > 0, old["Squad Power"] > 0):
+                            merged[key] = row
+                        else:
+                            # Fill any missing value from another screenshot of the same player.
+                            for field in ("Individual Power", "Squad Power"):
+                                if old[field] == 0 and row[field] > 0:
+                                    old[field] = row[field]
+                            if old["Status"] == "Unknown" and row["Status"] != "Unknown":
+                                old["Status"] = row["Status"]
+                    st.session_state.sword_roster_rows_v5 = list(merged.values())
+                    st.session_state.sword_upload_signature_v5 = signature
+                    st.success(f"HUMAN read {len(merged)} unique players from {len(uploads)} screenshot(s). Team balancing is automatic below.")
+                except Exception as exc:
+                    st.error(f"HUMAN couldn't read the screenshots reliably: {exc}")
+                    st.info("Check the API key, API billing and HUMAN_VISION_MODEL. You can also correct the roster below.")
+
+    st.subheader("Detected roster")
+    initial = pd.DataFrame(st.session_state.sword_roster_rows_v5, columns=[
+        "Player", "Individual Power", "Squad Power", "Status", "Confidence", "Review note"
+    ])
+    edited = st.data_editor(
+        initial,
+        num_rows="dynamic",
+        use_container_width=True,
+        key="sword_editor_auto_v5",
+        column_config={
+            "Individual Power": st.column_config.NumberColumn("Individual power (full number)", min_value=0, step=1000000, format="%d"),
+            "Squad Power": st.column_config.NumberColumn("Squad power (full number)", min_value=0, step=1000000, format="%d"),
+            "Status": st.column_config.SelectboxColumn("Registration", options=["Join", "Substitute", "Unknown"], required=True),
+            "Confidence": st.column_config.NumberColumn("AI confidence", min_value=0, max_value=1, format="%.2f"),
+        },
+    )
+    st.caption("Only Join players enter the three teams. Substitute players stay in reserves. Both individual power and squad power are balanced. Unknown or unreadable values are flagged instead of guessed.")
+
+    if not edited.empty:
+        roster = edited.copy()
+        roster["Player"] = roster["Player"].fillna("").astype(str).str.strip()
+        for field in ("Individual Power", "Squad Power"):
+            roster[field] = pd.to_numeric(roster[field], errors="coerce").fillna(0).astype(int)
+        roster["Status"] = roster["Status"].fillna("Unknown").astype(str)
+        roster = roster[roster["Player"] != ""].drop_duplicates(subset=["Player"], keep="first")
+        unknown = roster[roster["Status"] == "Unknown"]
+        if not unknown.empty:
+            st.warning(f"{len(unknown)} player(s) have an unclear Join/Substitute status. Confirm these entries in the table; they are not assigned automatically.")
+            st.dataframe(unknown[["Player", "Individual Power", "Squad Power", "Status", "Review note"]], use_container_width=True, hide_index=True)
+        join = roster[(roster["Status"] == "Join") & (roster["Individual Power"] > 0) & (roster["Squad Power"] > 0)]
+        reserves = roster[roster["Status"] == "Substitute"].sort_values("Squad Power", ascending=False)
+        if len(join) >= 3:
+            teams = _balance_both_power(join)
+            team_totals = []
+            cols = st.columns(3)
+            for idx, col in enumerate(cols):
+                individual_total = sum(x["Individual Power"] for x in teams[idx])
+                squad_total = sum(x["Squad Power"] for x in teams[idx])
+                team_totals.append((individual_total, squad_total))
+                with col:
+                    st.markdown(f"### TEAM {idx + 1}")
+                    st.metric("Individual power", fmt_power(individual_total))
+                    st.metric("Squad power", fmt_power(squad_total))
+                    team_df = pd.DataFrame(teams[idx])
+                    if not team_df.empty:
+                        for field in ("Individual Power", "Squad Power"):
+                            team_df[field] = team_df[field].apply(fmt_power)
+                    st.dataframe(team_df, use_container_width=True, hide_index=True)
+            individual_gap = max(x[0] for x in team_totals) - min(x[0] for x in team_totals)
+            squad_gap = max(x[1] for x in team_totals) - min(x[1] for x in team_totals)
+            a, b = st.columns(2)
+            a.metric("Individual power gap", fmt_power(individual_gap))
+            b.metric("Squad power gap", fmt_power(squad_gap))
+            st.caption("Allocation is automatically optimized across both power totals and player counts. Small differences may remain when player powers cannot be divided exactly.")
+            if not reserves.empty:
+                st.subheader(f"Substitute reserve ({len(reserves)})")
+                reserve_view = reserves[["Player", "Individual Power", "Squad Power"]].copy()
+                for field in ("Individual Power", "Squad Power"):
+                    reserve_view[field] = reserve_view[field].apply(fmt_power)
+                st.dataframe(reserve_view, use_container_width=True, hide_index=True)
+            else:
+                st.info("No substitute players detected.")
+            export_rows = []
+            for team_index, team in enumerate(teams, start=1):
+                for player in team:
+                    export_rows.append({"Team": f"Team {team_index}", **player})
+            st.download_button("Download team allocation CSV", pd.DataFrame(export_rows).to_csv(index=False), "swordland_teams.csv", "text/csv")
+        else:
+            st.info("Upload screenshots or add at least three complete Join players to generate the three teams automatically.")
+    else:
+        st.info("Upload one or more screenshots to let HUMAN read the roster and build the teams automatically.")
     back_button()
 
 # ---------------------------- BEAR HUNT ----------------------
