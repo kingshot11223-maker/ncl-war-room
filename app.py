@@ -4,7 +4,7 @@ import sqlite3
 import re
 import os
 import json
-import hashlib
+import base64
 from datetime import datetime, date, time, timedelta, timezone
 from pathlib import Path
 import streamlit.components.v1 as components
@@ -137,113 +137,60 @@ def require_officer():
         return False
     return True
 
-# ---- Cute HUMAN voice (browser text-to-speech) ----
-def cute_voice(message, element_id, autoplay=False, label="🔊 Speak HUMAN", height=48):
-    """Shows a Speak/Stop control. If autoplay=True, HUMAN speaks as soon as it appears.
-    Uses a high-pitched, friendly female voice when the browser has one."""
-    clean = re.sub(r"[*_`#>]", "", str(message))
-    safe_message = json.dumps(clean)
-    auto = "true" if autoplay else "false"
+def get_openai_settings():
+    key = os.getenv("OPENAI_API_KEY", "")
+    model = os.getenv("HUMAN_MODEL", "gpt-6-luna")
+    vision_model = os.getenv("HUMAN_VISION_MODEL", "gpt-6.1-terra")
+    try:
+        key = st.secrets.get("OPENAI_API_KEY", key)
+        model = st.secrets.get("HUMAN_MODEL", model)
+        vision_model = st.secrets.get("HUMAN_VISION_MODEL", vision_model)
+    except Exception:
+        pass
+    return key, model, vision_model
+
+def human_client():
+    key, model, vision_model = get_openai_settings()
+    if not key:
+        return None, model, vision_model
+    from openai import OpenAI
+    return OpenAI(api_key=key), model, vision_model
+
+def human_voice_control(message, element_id):
+    safe_message = json.dumps(str(message))
     components.html(f"""
     <div style="display:flex;gap:8px;align-items:center;font-family:Arial;color:#eee">
-      <button id="{element_id}" style="background:#c6a45d;color:#111;border:0;border-radius:9px;padding:9px 14px;font-weight:bold">{label}</button>
-      <button id="{element_id}_stop" style="background:#30343d;color:#fff;border:0;border-radius:9px;padding:9px 14px">Stop</button>
-      <span id="{element_id}_status" style="font-size:12px"></span>
+      <button id="{element_id}" style="background:#c6a45d;color:#111;border:0;border-radius:10px;padding:9px 14px;font-weight:700">🔊 Hear HUMAN</button>
+      <button id="{element_id}_stop" style="background:#30343d;color:#fff;border:0;border-radius:10px;padding:9px 14px">Stop</button>
+      <span id="{element_id}_status" style="font-size:12px;color:#c8cbd2"></span>
     </div>
     <script>
-    (function() {{
-      const text = {safe_message};
-      const autoplay = {auto};
-      const status = document.getElementById('{element_id}_status');
-      let host = window;
-      try {{ if (window.parent && window.parent.speechSynthesis) host = window.parent; }} catch (e) {{}}
-      const synth = host.speechSynthesis;
-      const Utter = host.SpeechSynthesisUtterance || window.SpeechSynthesisUtterance;
-      let spoken = false;
-
-      function pickVoice() {{
-        const voices = synth.getVoices();
-        const prefs = ['Samantha','Google UK English Female','Microsoft Aria','Aria','Zira','Google US English','Karen','Tessa','Veena','Heera','Female'];
-        for (const p of prefs) {{
-          const v = voices.find(v => v.name.indexOf(p) !== -1);
-          if (v) return v;
-        }}
-        return voices.find(v => v.lang && v.lang.indexOf('en') === 0) || null;
-      }}
-
-      function speak() {{
-        if (!synth || !Utter) {{ status.textContent = 'Voice not supported by this browser'; return; }}
-        spoken = true;
-        synth.cancel();
-        const u = new Utter(text);
-        const v = pickVoice();
-        if (v) {{ u.voice = v; u.lang = v.lang; }} else {{ u.lang = 'en-IN'; }}
-        u.pitch = 1.7;   // higher pitch = cute voice
-        u.rate = 1.05;
-        u.volume = 1;
-        synth.speak(u);
-      }}
-
-      document.getElementById('{element_id}').addEventListener('click', speak);
-      document.getElementById('{element_id}_stop').addEventListener('click', () => {{ if (synth) synth.cancel(); }});
-
-      if (autoplay && synth) {{
-        if (synth.getVoices().length === 0) {{
-          synth.onvoiceschanged = () => {{ if (!spoken) speak(); }};
-          setTimeout(() => {{ if (!spoken) speak(); }}, 700);
-        }} else {{
-          speak();
-        }}
-      }}
-    }})();
+      const speechText = {safe_message};
+      const speakBtn = document.getElementById('{element_id}');
+      const stopBtn = document.getElementById('{element_id}_stop');
+      speakBtn.addEventListener('click', () => {{
+        if (!('speechSynthesis' in window)) {{ document.getElementById('{element_id}_status').textContent='Voice is not supported in this browser'; return; }}
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(speechText);
+        u.lang='en-IN'; u.rate=0.92; u.pitch=1.12;
+        window.speechSynthesis.speak(u);
+      }});
+      stopBtn.addEventListener('click', () => window.speechSynthesis.cancel());
     </script>
-    """, height=height)
+    """, height=48)
 
-# ---- Swordland helpers ----
-@st.cache_data(show_spinner="Reading screenshots...")
-def ocr_roster(file_bytes_list):
-    """Returns a list of {'Player','Power'} rows, or None if OCR is unavailable."""
+HUMAN_SYSTEM = """You are HUMAN, the warm, cute, cheerful but highly capable AI teammate inside NCL WAR ROOM, a Kingshot alliance command centre. Speak naturally and kindly, with a little playful warmth and occasional tasteful emojis (not too many). Never be childish, patronising, or overly verbose. Help every player with KvK, Swordland, Bear Hunt, sign-ups, event calendar, alliance management, and general Kingshot questions. Explain calculations step by step when asked. All alliance battle times must be UTC and include seconds when timing matters. Use only facts supplied in the conversation or verified reference material; do not invent current event schedules, game mechanics, or player stats. If something depends on current Kingshot mechanics, clearly say you need a source or ask the player to share the details. Never expose API keys, secrets, or private officer notes. For actions requiring officer authority, explain that an officer must approve them. Be supportive and concise. If the player gives their name, greet them by name."""
+
+def ask_human(question, page_context="General NCL WAR ROOM", history=None):
+    client, model, _ = human_client()
+    if client is None:
+        return "I'm here! 💛 My AI brain needs the OpenAI API key to be connected first. An officer can add OPENAI_API_KEY in Streamlit Cloud → Manage app → Settings → Secrets."
+    messages = (history or [])[-8:] + [{"role":"user", "content":f"Current website section: {page_context}. Player's question: {question}"}]
     try:
-        import pytesseract
-        from PIL import Image
-        import io
-    except Exception:
-        return None
-    rows = []
-    for data in file_bytes_list:
-        img = Image.open(io.BytesIO(data)).convert("RGB")
-        raw = pytesseract.image_to_string(img)
-        for line in raw.splitlines():
-            line = line.strip()
-            # Best-effort pattern: player name followed by a power-like value
-            match = re.search(r"(.+?)\s+([0-9][0-9,.]*\s*[KMB]?)\s*$", line, re.I)
-            if match:
-                name = re.sub(r"^[^A-Za-z0-9]+", "", match.group(1)).strip()
-                try:
-                    power = parse_power(match.group(2))
-                    if name and len(name) <= 40:
-                        rows.append({"Player": name, "Power": power})
-                except Exception:
-                    pass
-    return rows
-
-def balance_teams(df):
-    """Split players into 3 teams with the closest possible total power."""
-    work = df.copy()
-    if work.empty:
-        return None
-    work["Player"] = work["Player"].astype(str).str.strip()
-    work["Power"] = pd.to_numeric(work["Power"], errors="coerce").fillna(0)
-    work = work[(work["Player"] != "") & (work["Power"] > 0)].sort_values("Power", ascending=False)
-    if work.empty:
-        return None
-    teams = [[], [], []]
-    totals = [0.0, 0.0, 0.0]
-    for _, row in work.iterrows():
-        idx = totals.index(min(totals))
-        teams[idx].append((row["Player"], float(row["Power"])))
-        totals[idx] += float(row["Power"])
-    return teams, totals
+        response = client.responses.create(model=model, instructions=HUMAN_SYSTEM, input=messages, max_output_tokens=650)
+        return response.output_text.strip() or "Oops, I couldn't form a reply just now. Try asking me again? 💛"
+    except Exception as exc:
+        return f"I hit a little technical snag: {exc}. Please check the HUMAN model/API settings and try again."
 
 # ---------------------------- NAVIGATION ---------------------
 if "page" not in st.session_state:
@@ -259,7 +206,7 @@ PAGES = [
     ("Alliance Management", "Member records and announcements"),
     ("Officer Dashboard", "Restricted officer tools"),
     ("Event Centre", "Built-in Kingshot event calendar"),
-    ("HUMAN AI Assistant", "Your NCL alliance assistant"),
+    ("HUMAN AI Assistant", "Your friendly NCL teammate"),
 ]
 
 # Sidebar quick navigation
@@ -293,8 +240,22 @@ if st.session_state.page == "Welcome":
         go("Main Menu")
     st.caption("Alliance Command Centre • All battle timings in UTC")
     st.info("👋 Hi! I’m HUMAN, your NCL assistant. Welcome to the WAR ROOM!")
-    cute_voice("Hi! Welcome to NCL WAR ROOM. I'm HUMAN, your alliance assistant. How can I help you today?",
-               "humanWelcomeSpeak", autoplay=False, label="🔊 Hear HUMAN welcome", height=55)
+    welcome_text = json.dumps("Hiii! Welcome to NCL WAR ROOM! 💛 I'm HUMAN, your friendly alliance teammate. What can I help you with today?")
+    components.html(f"""
+    <div style="font-family:Arial;color:#eee">
+      <button id="humanWelcomeSpeak" style="background:#c6a45d;color:#111;border:0;border-radius:9px;padding:10px 15px;font-weight:bold">🔊 Hear HUMAN welcome</button>
+    </div>
+    <script>
+      const welcome = {welcome_text};
+      document.getElementById('humanWelcomeSpeak').addEventListener('click', () => {{
+        if (!('speechSynthesis' in window)) {{ alert('Voice playback is not supported in this browser.'); return; }}
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(welcome);
+        utterance.lang = 'en-IN'; utterance.rate = 0.95;
+        window.speechSynthesis.speak(utterance);
+      }});
+    </script>
+    """, height=55)
     if st.session_state.get("last_registered_player"):
         st.success(f"Hi {st.session_state.last_registered_player}! Welcome back to NCL WAR ROOM.")
 
@@ -356,193 +317,236 @@ elif st.session_state.page == "Player Sign-Up":
 
 # ---------------------------- SWORDLAND ----------------------
 elif st.session_state.page == "Swordland":
-    header("Swordland", "Upload roster screenshots and the 3 balanced teams are created automatically.")
-    st.info("OCR accuracy depends on screenshot clarity. Review and correct the table below — the teams update automatically.")
-    uploads = st.file_uploader("Upload one or more Swordland roster screenshots", type=["png","jpg","jpeg"], accept_multiple_files=True)
-
-    extracted = []
-    upload_sig = "none"
-    if uploads:
-        file_bytes = tuple(up.getvalue() for up in uploads)
-        upload_sig = hashlib.md5(b"".join(file_bytes)).hexdigest()[:10]
-        rows = ocr_roster(file_bytes)
-        if rows is None:
-            st.warning("OCR is not available in this deployment yet. Use the table below to add players manually.")
-        elif rows:
-            extracted = rows
-            st.success(f"Extracted {len(rows)} possible player rows. Please review them.")
+    header("Swordland Team Builder", "Screenshot-assisted roster • three balanced teams • separate substitutes")
+    st.markdown("Upload the Swordland sign-up roster. HUMAN can read player names, squad power and Join / Substitute status when the AI key is connected.")
+    uploads = st.file_uploader("Upload one or more Swordland roster screenshots", type=["png","jpg","jpeg"], accept_multiple_files=True, key="sword_uploads_v3")
+    if "sword_roster_rows" not in st.session_state:
+        st.session_state.sword_roster_rows = []
+    if uploads and st.button("READ SCREENSHOTS WITH HUMAN", type="primary", use_container_width=True):
+        client, _, vision_model = human_client()
+        if client is None:
+            st.error("Connect OPENAI_API_KEY in Streamlit Secrets to enable screenshot reading. You can still enter or paste players manually below.")
         else:
-            st.warning("No reliable player rows were detected. Try clearer screenshots or add players in the table.")
-
-    st.subheader("Review detected players")
-    if extracted:
-        df = pd.DataFrame(extracted).drop_duplicates(subset=["Player"], keep="last")
-    else:
-        df = pd.DataFrame(columns=["Player","Power"])
-    edited = st.data_editor(df, num_rows="dynamic", use_container_width=True, key=f"sword_editor_{upload_sig}",
-                            column_config={"Power": st.column_config.NumberColumn("Power (raw)", min_value=0, format="%.0f")})
-    st.caption("Optional fallback: add or correct rows in the table above. Power should be entered as a full number, e.g. 85000000.")
-
-    # AUTO-GENERATE: as soon as screenshots are uploaded (and whenever the table is edited)
-    if uploads:
-        result = balance_teams(edited)
-        if result:
-            st.session_state.swordland_teams = result
+            rows=[]
+            try:
+                for up in uploads:
+                    raw=up.getvalue()
+                    mime=up.type or "image/png"
+                    b64=base64.b64encode(raw).decode("ascii")
+                    prompt=("Read this Kingshot Swordland roster screenshot. Rows are vertically stacked. "
+                            "Extract each player's exact visible name, squad power (full numeric value if shown as K/M/B), "
+                            "and status. Status must be Join if the green Join tick is selected, Substitute if the yellow Substitute tick is selected, "
+                            "otherwise Unknown. Do not guess unreadable values. Return ONLY valid JSON: "
+                            "{\\\"players\\\":[{\\\"name\\\":\\\"...\\\",\\\"power\\\":123000000,\\\"status\\\":\\\"Join|Substitute|Unknown\\\",\\\"confidence\\\":0.0,\\\"note\\\":\\\"...\\\"}]}.")
+                    resp=client.responses.create(model=vision_model, input=[{"role":"user","content":[
+                        {"type":"input_text","text":prompt},
+                        {"type":"input_image","image_url":f"data:{mime};base64,{b64}"}
+                    ]}], max_output_tokens=2500)
+                    raw_text=resp.output_text.strip()
+                    raw_text=re.sub(r"^```(?:json)?|```$", "", raw_text, flags=re.I|re.M).strip()
+                    parsed=json.loads(raw_text)
+                    rows.extend(parsed.get("players",[]))
+                clean=[]; seen=set()
+                for r in rows:
+                    name=str(r.get("name","")).strip()
+                    try: power=parse_power(r.get("power",0))
+                    except Exception: power=0
+                    status=str(r.get("status","Unknown")).title()
+                    if status not in ("Join","Substitute"): status="Unknown"
+                    if name and name.lower() not in seen:
+                        seen.add(name.lower()); clean.append({"Player":name,"Power":int(power),"Status":status,"Confidence":float(r.get("confidence",0) or 0),"Review note":str(r.get("note", ""))})
+                st.session_state.sword_roster_rows=clean
+                st.success(f"HUMAN read {len(clean)} unique player rows. Please review uncertain entries before balancing.")
+            except Exception as exc:
+                st.error(f"HUMAN couldn't reliably read that screenshot: {exc}. You can correct or enter the roster manually below.")
+    st.subheader("Review / correct roster")
+    initial=pd.DataFrame(st.session_state.sword_roster_rows, columns=["Player","Power","Status","Confidence","Review note"])
+    if initial.empty:
+        initial=pd.DataFrame(columns=["Player","Power","Status","Confidence","Review note"])
+    edited=st.data_editor(initial, num_rows="dynamic", use_container_width=True, key="sword_editor_v3",
+        column_config={
+            "Power":st.column_config.NumberColumn("Squad power (full number)",min_value=0,step=1000000,format="%d"),
+            "Status":st.column_config.SelectboxColumn("Registration",options=["Join","Substitute","Unknown"],required=True),
+            "Confidence":st.column_config.NumberColumn("AI confidence",min_value=0,max_value=1,format="%.2f")
+        })
+    st.caption("Example power: enter 79100000 for 79.1M. Only Join players enter the three teams. Substitute players remain in reserve. Resolve Unknown statuses before generating.")
+    if st.button("BALANCE THREE TEAMS", type="primary", use_container_width=True):
+        work=edited.copy()
+        if work.empty:
+            st.error("Add players or upload screenshots first.")
         else:
-            st.session_state.pop("swordland_teams", None)
-
-    # Manual button still works for table-only entry (no screenshots)
-    if st.button("GENERATE 3 BALANCED TEAMS", type="primary", use_container_width=True):
-        result = balance_teams(edited)
-        if result:
-            st.session_state.swordland_teams = result
-        else:
-            st.error("Upload a screenshot or add players with a power value using the table.")
-
-    if st.session_state.get("swordland_teams"):
-        teams, totals = st.session_state.swordland_teams
-        st.subheader("Balanced team results")
-        cols = st.columns(3)
-        for i, col in enumerate(cols):
+            work["Player"]=work["Player"].fillna("").astype(str).str.strip()
+            work["Power"]=pd.to_numeric(work["Power"],errors="coerce").fillna(0)
+            work["Status"]=work["Status"].fillna("Unknown").astype(str)
+            work=work[(work.Player!="") & (work.Power>0)]
+            if (work.Status=="Unknown").any():
+                st.error("Please set every player's status to Join or Substitute before balancing. HUMAN won't guess.")
+            else:
+                join=work[work.Status=="Join"].sort_values("Power",ascending=False)
+                reserves=work[work.Status=="Substitute"].sort_values("Power",ascending=False)
+                teams=[[],[],[]]; totals=[0.0,0.0,0.0]
+                for _,r in join.iterrows():
+                    idx=min(range(3),key=lambda i:totals[i])
+                    teams[idx].append({"Player":r.Player,"Power":float(r.Power)})
+                    totals[idx]+=float(r.Power)
+                st.session_state.swordland_teams_v3={"teams":teams,"totals":totals,"reserves":reserves[["Player","Power"]].to_dict("records"),"join_count":len(join)}
+    result=st.session_state.get("swordland_teams_v3")
+    if result:
+        st.subheader("Balanced team allocation")
+        cols=st.columns(3)
+        for i,col in enumerate(cols):
             with col:
-                st.markdown(f'<div class="ncl-card"><div class="ncl-card-title">TEAM {i+1}</div><div class="ncl-muted">Total power: {fmt_power(totals[i])}</div><h3>{len(teams[i])} players</h3></div>', unsafe_allow_html=True)
-                st.dataframe(pd.DataFrame(teams[i], columns=["Player","Power"]).assign(Power=lambda x:x["Power"].apply(fmt_power)),
-                             use_container_width=True, hide_index=True)
-        st.metric("Difference between strongest and weakest team", fmt_power(max(totals)-min(totals)))
+                st.metric(f"TEAM {i+1}",fmt_power(result["totals"][i]),f"{len(result['teams'][i])} players")
+                view=pd.DataFrame(result["teams"][i])
+                if not view.empty: view["Power"]=view["Power"].apply(fmt_power)
+                st.dataframe(view,use_container_width=True,hide_index=True)
+        st.metric("Power difference (strongest vs weakest)",fmt_power(max(result["totals"])-min(result["totals"])))
+        st.subheader(f"Substitute reserve ({len(result['reserves'])})")
+        reserve_df=pd.DataFrame(result["reserves"])
+        if not reserve_df.empty:
+            reserve_df["Power"]=reserve_df["Power"].apply(fmt_power)
+            st.dataframe(reserve_df,use_container_width=True,hide_index=True)
+        else: st.info("No substitutes were listed.")
+        st.download_button("Download team allocation CSV",pd.DataFrame([{"Team":f"Team {i+1}","Player":p["Player"],"Power":p["Power"]} for i,t in enumerate(result["teams"]) for p in t]).to_csv(index=False),"swordland_teams.csv","text/csv")
     back_button()
 
 # ---------------------------- BEAR HUNT ----------------------
 elif st.session_state.page == "Bear Hunt":
-    header("Bear Hunt", "Troop distribution calculator • adjustable march capacity.")
-    capacity = int(st.number_input("Capacity per march (troops)", min_value=1000, max_value=1_000_000,
-                                   value=95000, step=1000, key="bear_capacity",
-                                   help="Default is 95,000. Change this if your march capacity is different."))
-    st.info(f"Each march is capped at {capacity:,} troops. Troop priority: Archers → Cavalry → Infantry.")
-    c1,c2,c3 = st.columns(3)
-    with c1: archers = st.number_input("Total archers", min_value=0, step=1000, value=0, key="bear_archers")
-    with c2: cavalry = st.number_input("Total cavalry", min_value=0, step=1000, value=0, key="bear_cavalry")
-    with c3: infantry = st.number_input("Total infantry", min_value=0, step=1000, value=0, key="bear_infantry")
-    marches = st.number_input("Number of marches", min_value=1, max_value=20, value=1, step=1, key="bear_marches")
-    st.metric("Capacity per march", f"{capacity:,}")
-
-    if st.button("CALCULATE BEAR MARCHES", type="primary", use_container_width=True):
-        counts = {"Archers": int(archers), "Cavalry": int(cavalry), "Infantry": int(infantry)}
-        total = sum(counts.values())
-        total_capacity = int(marches) * capacity
-        remaining_capacity = total_capacity
-        selected = {}
-        # Apply priority across the total capacity, not just the troop total.
-        for troop_type in ("Archers", "Cavalry", "Infantry"):
-            take = min(counts[troop_type], remaining_capacity)
-            selected[troop_type] = take
-            remaining_capacity -= take
-
-        # Spread each troop type over the least-loaded marches while never
-        # allowing a march to exceed its capacity.
-        rows = [{"March": i + 1, "Archers": 0, "Cavalry": 0, "Infantry": 0} for i in range(int(marches))]
-        loads = [0] * int(marches)
-        for troop_type in ("Archers", "Cavalry", "Infantry"):
-            amount = selected[troop_type]
-            while amount > 0:
-                order = sorted(range(int(marches)), key=lambda i: (loads[i], i))
-                lowest = loads[order[0]]
-                group = [i for i in order if loads[i] == lowest and loads[i] < capacity]
-                if not group:
-                    break
-                next_level = min([loads[i] for i in order if loads[i] > lowest] + [capacity])
-                per_march_room = next_level - lowest
-                if per_march_room <= 0:
-                    per_march_room = 1
-                batch = min(amount, per_march_room * len(group))
-                each, extra = divmod(batch, len(group))
-                for pos, idx in enumerate(group):
-                    add = each + (1 if pos < extra else 0)
-                    add = min(add, capacity - loads[idx])
-                    rows[idx][troop_type] += add
-                    loads[idx] += add
-                    amount -= add
-                if batch == 0:
-                    break
-        for row in rows:
-            row["Total"] = row["Archers"] + row["Cavalry"] + row["Infantry"]
-            row["Free capacity"] = capacity - row["Total"]
-        deployed = sum(loads)
-        st.session_state.bear_result = {
-            "rows": rows, "total": total, "deployed": deployed,
-            "leftover": total - deployed, "capacity": total_capacity,
-            "per_march": capacity, "selected": selected,
-        }
-
-    result = st.session_state.get("bear_result")
+    header("Bear Hunt March Builder", "95,000 troops maximum per march • Archer → Cavalry → Infantry")
+    st.info("Each march is filled in your chosen priority: Archers first, then Cavalry, then Infantry. No player names are needed.")
+    c1,c2,c3=st.columns(3)
+    with c1: archers=st.number_input("Total archers",min_value=0,step=1000,value=0,key="bear_archers_v3")
+    with c2: cavalry=st.number_input("Total cavalry",min_value=0,step=1000,value=0,key="bear_cavalry_v3")
+    with c3: infantry=st.number_input("Total infantry",min_value=0,step=1000,value=0,key="bear_infantry_v3")
+    marches=st.number_input("Number of marches",min_value=1,max_value=20,value=1,step=1,key="bear_marches_v3")
+    capacity=95000
+    st.metric("Maximum capacity per march",f"{capacity:,}")
+    if st.button("CALCULATE MARCHES",type="primary",use_container_width=True):
+        remaining={"Archers":int(archers),"Cavalry":int(cavalry),"Infantry":int(infantry)}
+        rows=[]
+        for i in range(int(marches)):
+            room=capacity; row={"March":i+1}
+            for troop in ("Archers","Cavalry","Infantry"):
+                take=min(remaining[troop],room)
+                row[troop]=take; remaining[troop]-=take; room-=take
+            row["Total"]=capacity-room; row["Free capacity"]=room
+            rows.append(row)
+        deployed=sum(r["Total"] for r in rows)
+        st.session_state.bear_result_v3={"rows":rows,"deployed":deployed,"leftover":sum(remaining.values()),"remaining":remaining,"capacity":capacity*int(marches)}
+    result=st.session_state.get("bear_result_v3")
     if result:
-        used_capacity = result.get("per_march", capacity)
-        st.subheader("Your Bear Hunt marches")
-        st.dataframe(pd.DataFrame(result["rows"]), use_container_width=True, hide_index=True)
-        a,b,c = st.columns(3)
-        a.metric("Troops deployed", f"{result['deployed']:,}")
-        b.metric("Troops remaining", f"{result['leftover']:,}")
-        c.metric("Total march capacity", f"{result['capacity']:,}")
-        st.caption("Selected by priority: " + " • ".join(f"{k}: {v:,}" for k,v in result["selected"].items()))
-        if any(row["Total"] > used_capacity for row in result["rows"]):
-            st.error("Safety check failed: a march exceeds capacity. Please report this issue.")
-        else:
-            st.success(f"Capacity check passed: every march is at or below {used_capacity:,} troops.")
-        if used_capacity != capacity:
-            st.warning("You changed the capacity after calculating. Press CALCULATE BEAR MARCHES again to update the results.")
+        st.subheader("Your march setup")
+        st.dataframe(pd.DataFrame(result["rows"]),use_container_width=True,hide_index=True)
+        a,b,c=st.columns(3)
+        a.metric("Troops deployed",f"{result['deployed']:,}")
+        b.metric("Troops remaining",f"{result['leftover']:,}")
+        c.metric("Combined capacity",f"{result['capacity']:,}")
+        st.caption("Remaining by type: "+" • ".join(f"{k}: {v:,}" for k,v in result["remaining"].items()))
+        if all(r["Total"]<=95000 for r in result["rows"]): st.success("Capacity check passed — every march is within 95,000.")
+        else: st.error("Capacity check failed. Please report this calculation issue.")
     back_button()
 
 # ---------------------------- KVK ----------------------------
 elif st.session_state.page == "KvK Command Centre":
-    header("KvK Command Centre", "Rally coordination tools • All times UTC.")
-    plan = st.selectbox("Battle plan", ["NCL Only","ARA + NCL","NCL + OMG"])
-    st.markdown(f"### {plan}")
-    default_duration = 310
-    duration = st.number_input("March duration (seconds)", min_value=1, value=default_duration, step=1,
-                               help="Default 310 seconds = 5 minutes 10 seconds.")
-    st.caption(f"Current march duration: {int(duration)//60}:{int(duration)%60:02d}")
-    tab1,tab2,tab3 = st.tabs(["Call → Arrival","Desired Arrival → Call","Rally Timeline"])
-    with tab1:
-        call_time = st.time_input("Rally call time (UTC)", value=time(12,0,0), key="call_time")
-        call_date = st.date_input("Call date (UTC)", value=date.today(), key="call_date")
-        dt = datetime.combine(call_date,call_time,tzinfo=UTC)
-        arrival = dt+timedelta(seconds=int(duration))
-        st.success(f"Expected arrival: {arrival.strftime('%Y-%m-%d %H:%M:%S')} UTC")
-    with tab2:
-        desired_time = st.time_input("Desired arrival time (UTC)", value=time(12,5,10), key="desired_time")
-        desired_date = st.date_input("Arrival date (UTC)", value=date.today(), key="desired_date")
-        target = datetime.combine(desired_date,desired_time,tzinfo=UTC)
-        call = target-timedelta(seconds=int(duration))
-        st.success(f"Call rally at: {call.strftime('%Y-%m-%d %H:%M:%S')} UTC")
-    with tab3:
-        st.caption("Enter rally call times, one per line, using HH:MM:SS. Each arrival is calculated automatically.")
-        raw = st.text_area("Rally call times (UTC)", value="12:00:00\n12:01:00\n12:02:00", height=110)
-        base_date = st.date_input("Timeline date (UTC)", value=date.today(), key="timeline_date")
-        entries=[]
-        for line in raw.splitlines():
-            s=line.strip()
-            if not s: continue
+    header("KvK Command Centre", "Castle • Turrets • Rally leaders • Joiners • Enemy arrival watch • UTC")
+    combination=st.selectbox("Alliance battle plan",["NCL Only","ARA + NCL","NCL + OMG"],key="kvk_plan_v3")
+    st.markdown(f"### {combination}")
+    st.caption("This restores the fuller battle-planning workflow: roster, rally setup, timing, timeline, enemy watch and battle orders.")
+    st.subheader("1. Upload battlefield / player screenshots")
+    shots=st.file_uploader("Upload map, roster, joiner or enemy screenshots",type=["png","jpg","jpeg"],accept_multiple_files=True,key=f"kvkshots_v3_{combination}")
+    if shots:
+        for shot in shots: st.image(shot,caption=shot.name,use_container_width=True)
+    st.subheader("2. Rally leaders and joiners")
+    roster_input=st.text_area("Manual roster: Player | TG level | Power (optional)",placeholder="PlayerA | TG5 | 80M\nPlayerB | TG4 | 65M\nPlayerC | TG3 | 40M",key=f"kvkroster_v3_{combination}",height=120)
+    roster_key=f"kvk_roster_{combination}"
+    if st.button("PARSE AND SAVE KVK ROSTER",key=f"kvkparse_v3_{combination}"):
+        parsed=[]
+        for line in roster_input.splitlines():
+            bits=[x.strip() for x in line.split("|")]
+            if len(bits)>=2:
+                tg_match=re.search(r"(\d+)",bits[1].upper().replace("TG",""))
+                power=parse_power(bits[2]) if len(bits)>2 and bits[2] else 0
+                if tg_match: parsed.append({"Player":bits[0],"TG":int(tg_match.group(1)),"Power":power or 0})
+        st.session_state[roster_key]=parsed
+        st.success(f"Saved {len(parsed)} roster entries for {combination}.")
+    roster=st.session_state.get(roster_key,[])
+    if roster:
+        st.dataframe(pd.DataFrame(roster),use_container_width=True,hide_index=True)
+        castle=[p for p in roster if p["TG"] in (4,5)]
+        turret=[p for p in roster if p["TG"] in (2,3)]
+        c1,c2=st.columns(2)
+        with c1:
+            st.markdown("**Castle rally leader candidates — TG4 / TG5**")
+            st.dataframe(pd.DataFrame(castle),use_container_width=True,hide_index=True)
+        with c2:
+            st.markdown("**Turret rally leader candidates — TG2 / TG3**")
+            st.dataframe(pd.DataFrame(turret),use_container_width=True,hide_index=True)
+    st.subheader("3. Castle rally setup")
+    a,b=st.columns(2)
+    with a: castle_rallies=st.number_input("Number of castle rallies",min_value=1,max_value=30,value=2,key=f"castlecount_v3_{combination}")
+    with b: castle_leaders=st.text_area("Castle rally leaders (TG4/TG5)",placeholder="One leader per line",key=f"castleleaders_v3_{combination}",height=90)
+    castle_joiners=st.text_area("Castle joiners",placeholder="Enter joiners or notes",key=f"castlejoiners_v3_{combination}",height=80)
+    turret_leaders=st.text_area("Turret rally leaders (TG2/TG3)",placeholder="One leader per line",key=f"turretleaders_v3_{combination}",height=80)
+    st.subheader("4. Rally timing — default march duration 05:10")
+    d1,d2=st.columns(2)
+    with d1: march_minutes=st.number_input("March minutes",0,120,5,key=f"mm_v3_{combination}")
+    with d2: march_seconds=st.number_input("March seconds",0,59,10,key=f"ms_v3_{combination}")
+    duration=timedelta(minutes=int(march_minutes),seconds=int(march_seconds))
+    st.caption(f"Current march duration: {int(duration.total_seconds())//60:02d}:{int(duration.total_seconds())%60:02d}")
+    mode=st.radio("Timing calculator",["Arrival from call time","Call time from desired arrival"],horizontal=True,key=f"mode_v3_{combination}")
+    if mode=="Arrival from call time":
+        call=st.text_input("Rally call time (HH:MM:SS UTC)","12:00:00",key=f"call_v3_{combination}")
+        if st.button("CALCULATE ARRIVAL",key=f"arr_v3_{combination}"):
+            try: st.success("Expected arrival: "+(datetime.strptime(call.strip(),"%H:%M:%S")+duration).strftime("%H:%M:%S UTC"))
+            except ValueError: st.error("Use HH:MM:SS, for example 12:05:30.")
+    else:
+        arrive=st.text_input("Desired arrival (HH:MM:SS UTC)","12:05:10",key=f"arrive_v3_{combination}")
+        if st.button("CALCULATE CALL TIME",key=f"callcalc_v3_{combination}"):
+            try: st.success("Call rally at: "+(datetime.strptime(arrive.strip(),"%H:%M:%S")-duration).strftime("%H:%M:%S UTC"))
+            except ValueError: st.error("Use HH:MM:SS, for example 12:05:30.")
+    st.subheader("5. Multiple rally timeline")
+    st.caption("One line per rally: Call time | Target | Leader. Example: 12:00:00 | Castle | PlayerA")
+    rally_text=st.text_area("Rally schedule",height=120,key=f"rallytext_v3_{combination}")
+    if st.button("BUILD UTC ARRIVAL TIMELINE",key=f"timeline_v3_{combination}"):
+        timeline=[]; errors=[]
+        for line in rally_text.splitlines():
+            bits=[x.strip() for x in line.split("|")]
+            if len(bits)!=3: errors.append(line); continue
             try:
-                t=datetime.strptime(s,"%H:%M:%S").time()
-                called=datetime.combine(base_date,t,tzinfo=UTC)
-                entries.append(called+timedelta(seconds=int(duration)))
-            except ValueError:
-                st.warning(f"Could not read time: {s}")
-        entries.sort()
-        if entries:
-            timeline=[]
-            previous=None
-            for i,arr in enumerate(entries,1):
-                gap=(arr-previous).total_seconds() if previous else None
-                timeline.append({"Rally":i,"Arrival (UTC)":arr.strftime("%H:%M:%S"),"Gap from previous (sec)":gap})
-                previous=arr
-            st.dataframe(pd.DataFrame(timeline),use_container_width=True,hide_index=True)
-    st.subheader("Enemy rally arrival estimator")
+                called=datetime.strptime(bits[0],"%H:%M:%S"); arrival=called+duration
+                timeline.append({"Call UTC":called.strftime("%H:%M:%S"),"Arrival UTC":arrival.strftime("%H:%M:%S"),"Target":bits[1],"Leader":bits[2],"_arrival":arrival})
+            except ValueError: errors.append(line)
+        timeline.sort(key=lambda x:x["_arrival"])
+        rows=[]
+        for i,item in enumerate(timeline):
+            gap="—" if i==0 else str(item["_arrival"]-timeline[i-1]["_arrival"])
+            rows.append({k:v for k,v in item.items() if k!="_arrival"}|{"Gap from previous":gap})
+        if rows: st.dataframe(pd.DataFrame(rows),use_container_width=True,hide_index=True)
+        if errors: st.warning("Please correct these lines: "+"; ".join(errors))
+    st.subheader("6. Enemy rally watch and counter-planning")
     ec1,ec2=st.columns(2)
-    with ec1: enemy_call = st.time_input("Observed enemy call time (UTC)", value=time(12,0), key="enemy_call")
-    with ec2: enemy_duration = st.number_input("Estimated enemy march duration (seconds)", min_value=1, value=310, key="enemy_duration")
-    enemy_dt=datetime.combine(date.today(),enemy_call,tzinfo=UTC)+timedelta(seconds=int(enemy_duration))
-    st.info(f"Estimated enemy arrival: {enemy_dt.strftime('%H:%M:%S')} UTC (based on the times entered).")
-    st.caption("This estimates arrival from an observed call; it cannot predict an enemy rally call that has not happened.")
+    with ec1: enemy_call=st.text_input("Observed enemy call time (HH:MM:SS UTC)","12:05:00",key=f"enemycall_v3_{combination}")
+    with ec2: enemy_duration=st.text_input("Enemy march duration (MM:SS)","05:10",key=f"enemydur_v3_{combination}")
+    our_action=st.selectbox("Our response",["Reinforce castle before arrival","Intercept with counter-rally","Hold turret and pressure enemy","Rotate reserve to threatened building","Wait for confirmed target"],key=f"ouraction_v3_{combination}")
+    if st.button("ESTIMATE ENEMY ARRIVAL",key=f"enemycalc_v3_{combination}"):
+        try:
+            mm,ss=[int(x) for x in enemy_duration.split(":")]
+            enemy_arrival=datetime.strptime(enemy_call.strip(),"%H:%M:%S")+timedelta(minutes=mm,seconds=ss)
+            st.warning(f"Estimated enemy arrival: {enemy_arrival.strftime('%H:%M:%S UTC')}")
+            st.info(f"Suggested response selected: {our_action}. Confirm live target, march duration and rally size before issuing orders.")
+        except Exception: st.error("Enter enemy duration as MM:SS and call time as HH:MM:SS.")
+    st.caption("The tool estimates arrival only after an enemy call is observed; it cannot predict an unknown future call.")
+    st.subheader("7. Battle orders")
+    objectives=st.text_area("Objectives / map notes",key=f"obj_v3_{combination}",height=80)
+    orders=st.text_area("Final orders for this alliance combination",key=f"orders_v3_{combination}",height=100)
+    if st.button("SHOW BATTLE PLAN",key=f"showplan_v3_{combination}"):
+        st.markdown(f"### {combination} battle plan")
+        st.write("Castle rallies:",castle_rallies)
+        st.write("Castle leaders:",castle_leaders or "Not assigned")
+        st.write("Castle joiners:",castle_joiners or "Not assigned")
+        st.write("Turret leaders:",turret_leaders or "Not assigned")
+        st.write("Objectives:",objectives or "Not entered")
+        st.write("Orders:",orders or "Not entered")
     back_button()
 
 # ---------------------------- EVENT CENTRE -------------------
@@ -686,95 +690,74 @@ elif st.session_state.page == "Officer Dashboard":
 
 # ---------------------------- HUMAN AI ASSISTANT -------------
 elif st.session_state.page == "HUMAN AI Assistant":
-    header("HUMAN AI", "Your friendly NCL WAR ROOM assistant.")
-    st.markdown("### 👋 Hi! Welcome to NCL WAR ROOM.")
-    st.write("I'm **HUMAN**. You can type a message or record your voice. HUMAN replies in text and **speaks automatically** in a cute voice.")
-
-    auto_speak = st.toggle("🔊 Auto-speak HUMAN's replies", value=True, key="human_autospeak")
-
-    api_key = os.getenv("OPENAI_API_KEY", "")
-    model = "gpt-6-luna"
-    try:
-        api_key = st.secrets.get("OPENAI_API_KEY", api_key)
-        model = st.secrets.get("HUMAN_MODEL", model)
-    except Exception:
-        pass
-
-    GREETING = "Hi! Welcome to NCL WAR ROOM. I'm HUMAN, your alliance assistant. How can I help you today?"
+    header("Meet HUMAN", "Your friendly, always-ready NCL teammate")
+    st.markdown("""
+    <div class="ncl-hero">
+      <div class="ncl-kicker">YOUR ALLIANCE COMPANION</div>
+      <h1>Hi there! I'm HUMAN 💛</h1>
+      <div class="ncl-sub">A little kindness, a lot of strategy. Ask me anything about your WAR ROOM.</div>
+      <p style="color:#c8cbd2;margin-top:1rem">I can help explain KvK timings, check your Swordland team setup, calculate Bear Hunt marches, guide sign-ups, and answer alliance questions. If I don't know something, I'll tell you honestly.</p>
+    </div>
+    """,unsafe_allow_html=True)
     if "human_messages" not in st.session_state:
-        st.session_state.human_messages = [{"role": "assistant", "content": GREETING}]
-
-    # HUMAN greets out loud the first time this page opens
-    if not st.session_state.get("human_greeted"):
-        st.session_state.human_speak_idx = 0
-        st.session_state.human_greeted = True
-
-    speak_idx = st.session_state.pop("human_speak_idx", None)
-
-    for idx, msg in enumerate(st.session_state.human_messages):
+        st.session_state.human_messages=[{"role":"assistant","content":"Hiii! Welcome to NCL WAR ROOM! 💛 I'm HUMAN. Tell me what's confusing you and we'll figure it out together."}]
+    st.subheader("Your conversation with HUMAN")
+    for i,msg in enumerate(st.session_state.human_messages):
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
-            if msg["role"] == "assistant":
-                cute_voice(msg["content"], f"human_voice_{idx}",
-                           autoplay=bool(auto_speak and speak_idx == idx))
-
-    if not api_key:
-        st.warning("HUMAN's greeting and voice playback are available. To activate AI replies and voice input, add OPENAI_API_KEY in Streamlit Cloud → Manage app → Settings → Secrets.")
-    else:
-        try:
-            from openai import OpenAI
-            client = OpenAI(api_key=api_key)
-            typed_prompt = st.chat_input("Type a message to HUMAN...")
-            voice_file = st.audio_input("Or record a voice message")
-            prompt = typed_prompt
-            if voice_file is not None and st.session_state.get("human_audio_bytes") != voice_file.getvalue():
-                st.session_state.human_audio_bytes = voice_file.getvalue()
-                try:
-                    transcript = client.audio.transcriptions.create(
-                        model="gpt-transcribe",
-                        file=("human_voice.wav", voice_file.getvalue(), "audio/wav"),
-                    )
-                    prompt = transcript.text.strip()
-                    if prompt:
-                        st.info(f"You said: {prompt}")
-                except Exception as e:
-                    st.error(f"Voice transcription failed: {e}")
-
-            if prompt:
-                st.session_state.human_messages.append({"role": "user", "content": prompt})
-                instructions = (
-                    "You are HUMAN, the friendly AI assistant inside NCL WAR ROOM, a Kingshot alliance command centre. "
-                    "Greet users warmly, be concise and practical, explain game strategy clearly, and never invent live game schedules or facts. "
-                    "When unsure, say so. All alliance battle timings should be expressed in UTC unless asked otherwise. "
-                    "Help with KvK, Swordland, Bear Hunt troop planning, registrations and alliance organisation."
-                )
-                with st.chat_message("assistant"):
-                    with st.spinner("HUMAN is thinking..."):
-                        response = client.responses.create(
-                            model=model,
-                            instructions=instructions,
-                            input=[{"role": m["role"], "content": m["content"]} for m in st.session_state.human_messages[-12:]],
-                            max_output_tokens=500,
-                        )
-                        answer = response.output_text or "Sorry, I couldn't create a reply. Please try again."
-                        st.markdown(answer)
-                        st.session_state.human_messages.append({"role": "assistant", "content": answer})
-                # After the rerun, the newest reply is spoken automatically
-                st.session_state.human_speak_idx = len(st.session_state.human_messages) - 1
-                st.rerun()
-        except Exception as e:
-            st.error(f"HUMAN could not start: {e}")
-
-    if st.button("Clear HUMAN chat"):
-        st.session_state.human_messages = [{"role": "assistant", "content": GREETING}]
-        st.session_state.pop("human_audio_bytes", None)
-        st.rerun()
+            if msg["role"]=="assistant": human_voice_control(msg["content"],f"human_full_voice_{i}")
+    client,model,_=human_client()
+    if not client: st.warning("AI replies and voice transcription need OPENAI_API_KEY in Streamlit Cloud → Manage app → Settings → Secrets. The welcome greeting and browser voice playback work without it.")
+    if st.button("Clear conversation",key="human_clear_v3"):
+        st.session_state.human_messages=[]; st.rerun()
     back_button()
 
 # ---------------------------- FALLBACK -----------------------
 else:
     st.error("Page not found.")
     if st.button("Return to Welcome"): go("Welcome")
+
+# ---------------------------- HUMAN QUICK HELP (ALL SECTIONS) -----------------
+if st.session_state.page != "HUMAN AI Assistant":
+    st.markdown("---")
+    st.markdown("### 💛 Need a hand? Ask HUMAN")
+    st.caption(f"HUMAN is ready to help with this section: {st.session_state.page}.")
+    if "human_messages" not in st.session_state:
+        st.session_state.human_messages=[{"role":"assistant","content":"Hiii! I'm HUMAN 💛 Ask me anything about NCL WAR ROOM."}]
+    for i,msg in enumerate(st.session_state.human_messages[-4:]):
+        with st.chat_message(msg["role"]): st.markdown(msg["content"])
+    question=st.chat_input(f"Ask HUMAN about {st.session_state.page}…",key="human_global_chat")
+    if question:
+        st.session_state.human_messages.append({"role":"user","content":question})
+        answer=ask_human(question,st.session_state.page,st.session_state.human_messages[:-1])
+        st.session_state.human_messages.append({"role":"assistant","content":answer})
+        st.rerun()
+
+# On the dedicated HUMAN page, accept chat and optional voice input.
+if st.session_state.page == "HUMAN AI Assistant":
+    q=st.chat_input("Tell HUMAN what's on your mind…",key="human_dedicated_chat")
+    if q:
+        st.session_state.human_messages.append({"role":"user","content":q})
+        answer=ask_human(q,"HUMAN AI Assistant",st.session_state.human_messages[:-1])
+        st.session_state.human_messages.append({"role":"assistant","content":answer})
+        st.rerun()
+    audio=st.audio_input("Or record a voice question for HUMAN")
+    if audio is not None and st.session_state.get("human_audio_hash") != str(hash(audio.getvalue())):
+        st.session_state.human_audio_hash=str(hash(audio.getvalue()))
+        client,_,_=human_client()
+        if client:
+            try:
+                transcript=client.audio.transcriptions.create(model="gpt-live-transcribe",file=("human_question.wav",audio.getvalue(),audio.type or "audio/wav"))
+                q=transcript.text.strip()
+                if q:
+                    st.info(f"I heard: {q}")
+                    st.session_state.human_messages.append({"role":"user","content":q})
+                    answer=ask_human(q,"HUMAN AI Assistant",st.session_state.human_messages[:-1])
+                    st.session_state.human_messages.append({"role":"assistant","content":answer})
+                    st.rerun()
+            except Exception as exc: st.error(f"Voice input didn't work this time: {exc}")
+        else: st.warning("Add OPENAI_API_KEY to enable voice questions.")
+
 
 st.markdown("---")
 st.caption("NCL WAR ROOM • Kingshot Alliance Command Centre • All battle timings in UTC")
