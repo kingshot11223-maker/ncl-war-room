@@ -9,24 +9,22 @@ st.set_page_config(
 )
 
 # ==========================================
-# DESIGN AND VISIBILITY
+# DESIGN
 # ==========================================
 
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Great+Vibes&family=Inter:wght@400;500;600;700;800;900&display=swap');
 
-/* MAIN BACKGROUND */
+html, body, [class*="css"] {
+    font-family: 'Inter', sans-serif;
+}
 
 .stApp,
 [data-testid="stAppViewContainer"],
 [data-testid="stMain"] {
     background: #ffffff !important;
     color: #111111 !important;
-}
-
-html, body, [class*="css"] {
-    font-family: 'Inter', sans-serif;
 }
 
 header, footer {
@@ -82,7 +80,6 @@ header, footer {
     padding: 40px 25px;
     text-align: center;
     margin: 25px 0;
-    color: #111111 !important;
 }
 
 .section-title {
@@ -96,32 +93,11 @@ header, footer {
     color: #555555 !important;
 }
 
-/* CUSTOM BEAR TRAP INFORMATION BOX */
-
-.info-box {
-    background: #1e293b !important;
-    color: #ffffff !important;
-    padding: 22px;
-    border-radius: 15px;
-    border: 1px solid #334155;
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 1.7;
-    margin: 15px 0 25px 0;
-}
-
-.info-box,
-.info-box * {
-    color: #ffffff !important;
-    -webkit-text-fill-color: #ffffff !important;
-}
-
-/* ALL BUTTONS */
+/* BUTTONS */
 
 .stButton > button {
     background: #000000 !important;
     color: #ffffff !important;
-    -webkit-text-fill-color: #ffffff !important;
     border: 1px solid #000000 !important;
     border-radius: 12px !important;
     min-height: 50px;
@@ -136,12 +112,9 @@ header, footer {
     -webkit-text-fill-color: #ffffff !important;
 }
 
-.stButton > button:hover,
-.stButton > button:focus,
-.stButton > button:active {
+.stButton > button:hover {
     background: #222222 !important;
     color: #ffffff !important;
-    border: 1px solid #222222 !important;
 }
 
 /* NUMBER INPUTS */
@@ -163,23 +136,14 @@ div[data-testid="stNumberInput"] button {
     color: #ffffff !important;
 }
 
-div[data-testid="stNumberInput"] button svg {
-    color: #ffffff !important;
-    fill: #ffffff !important;
-}
-
-/* INPUT LABELS */
+/* LABELS */
 
 div[data-testid="stNumberInput"] label,
 div[data-testid="stSelectbox"] label,
-div[data-testid="stSlider"] label {
+div[data-testid="stSlider"] label,
+label {
     color: #111111 !important;
     font-weight: 700 !important;
-}
-
-div[data-testid="stNumberInput"] label p,
-div[data-testid="stSelectbox"] label p {
-    color: #111111 !important;
 }
 
 /* SELECTBOX */
@@ -195,12 +159,23 @@ div[data-testid="stSelectbox"] span {
     -webkit-text-fill-color: #111111 !important;
 }
 
-/* DROPDOWN OPTIONS */
+/* INFO BOX */
 
-[data-testid="stPopover"],
-[role="listbox"],
-[role="option"] {
-    color: #111111 !important;
+.info-box {
+    background: #1e293b !important;
+    color: #ffffff !important;
+    padding: 22px;
+    border-radius: 15px;
+    border: 1px solid #334155;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.7;
+    margin: 15px 0 25px 0;
+}
+
+.info-box * {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
 }
 
 /* METRICS */
@@ -217,16 +192,13 @@ div[data-testid="stMetricLabel"] {
     color: #111111 !important;
 }
 
-div[data-testid="stMetricValue"] * {
+div[data-testid="stMetricValue"] *,
+div[data-testid="stMetricLabel"] * {
     color: #111111 !important;
     -webkit-text-fill-color: #111111 !important;
 }
 
-div[data-testid="stMetricLabel"] * {
-    color: #333333 !important;
-}
-
-/* PROGRESS BAR */
+/* PROGRESS */
 
 div[data-testid="stProgressBar"] > div {
     background: #dddddd !important;
@@ -251,17 +223,9 @@ div[data-testid="stProgressBar"] > div > div {
     color: #111111 !important;
 }
 
-label {
-    color: #111111 !important;
-}
-
-/* DIVIDERS */
-
 hr {
     border-color: #dddddd !important;
 }
-
-/* DATAFRAME */
 
 div[data-testid="stDataFrame"] {
     border: 1px solid #dddddd;
@@ -356,9 +320,7 @@ elif st.session_state.page == "Home":
     <div class="hero">
         <div class="section-title">BEAR TRAP</div>
         <p>Troop Deployment Centre</p>
-        <p style="font-size:12px;">
-        CUSTOM TROOP CAPACITY
-        </p>
+        <p style="font-size:12px;">CUSTOM TROOP CAPACITY</p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -389,18 +351,16 @@ elif st.session_state.page == "Bear Trap":
 
     st.markdown("## MARCH CONFIGURATION")
 
-    # INFORMATION BOX
-
     st.markdown("""
     <div class="info-box">
-        MARCH CONFIGURATION<br>
-        Custom capacity enabled<br>
-        Priority: Archers → Cavalry → Infantry
+        EQUAL TROOP DISTRIBUTION<br>
+        Every march receives an equal share.<br>
+        No priority filling.
     </div>
     """, unsafe_allow_html=True)
 
     # ======================================
-    # CAPACITY SETTINGS
+    # CAPACITY
     # ======================================
 
     st.markdown("### MARCH CAPACITY")
@@ -430,7 +390,6 @@ elif st.session_state.page == "Bear Trap":
         )
 
     else:
-
         march_capacity = int(
             capacity_mode.replace(",", "")
         )
@@ -447,7 +406,7 @@ elif st.session_state.page == "Bear Trap":
     st.divider()
 
     # ======================================
-    # TROOP INPUTS
+    # TROOP INVENTORY
     # ======================================
 
     st.markdown("### TROOP INVENTORY")
@@ -493,83 +452,99 @@ elif st.session_state.page == "Bear Trap":
     st.divider()
 
     # ======================================
-    # TOTAL INVENTORY
+    # TOTALS
     # ======================================
 
     total_troops = archers + cavalry + infantry
+    total_capacity = marches * march_capacity
 
     x, y = st.columns(2)
 
-    x.metric(
-        "TOTAL TROOPS",
-        f"{total_troops:,}"
-    )
-
-    y.metric(
-        "TOTAL MARCH CAPACITY",
-        f"{marches * march_capacity:,}"
-    )
+    x.metric("TOTAL TROOPS", f"{total_troops:,}")
+    y.metric("TOTAL MARCH CAPACITY", f"{total_capacity:,}")
 
     st.markdown("### DEPLOYMENT")
 
     # ======================================
-    # CALCULATE MARCHES
+    # EQUAL DISTRIBUTION CALCULATOR
     # ======================================
 
     if st.button(
-        "CALCULATE MARCHES",
+        "CALCULATE EQUAL MARCHES",
         use_container_width=True
     ):
 
-        remaining = {
-            "Archers": int(archers),
-            "Cavalry": int(cavalry),
-            "Infantry": int(infantry)
-        }
+        if total_troops > total_capacity:
 
-        rows = []
+            st.session_state.bear_result = None
 
-        for i in range(int(marches)):
+            st.error(
+                f"Insufficient capacity! You have "
+                f"{total_troops:,} troops but your capacity "
+                f"is {total_capacity:,}."
+            )
 
-            room = int(march_capacity)
+        else:
 
-            row = {
-                "March": i + 1
+            inventory = {
+                "Archers": int(archers),
+                "Cavalry": int(cavalry),
+                "Infantry": int(infantry)
             }
 
-            # TROOP PRIORITY
+            distributions = {}
 
-            for troop in (
-                "Archers",
-                "Cavalry",
-                "Infantry"
-            ):
+            # SPLIT EACH TROOP TYPE EQUALLY
 
-                take = min(
-                    remaining[troop],
-                    room
+            for troop, amount in inventory.items():
+
+                base = amount // int(marches)
+                remainder = amount % int(marches)
+
+                distributions[troop] = [
+                    base + (1 if i < remainder else 0)
+                    for i in range(int(marches))
+                ]
+
+            rows = []
+
+            # BUILD MARCHES
+
+            for i in range(int(marches)):
+
+                row = {
+                    "March": i + 1,
+                    "Archers": distributions["Archers"][i],
+                    "Cavalry": distributions["Cavalry"][i],
+                    "Infantry": distributions["Infantry"][i]
+                }
+
+                row["Total"] = (
+                    row["Archers"]
+                    + row["Cavalry"]
+                    + row["Infantry"]
                 )
 
-                row[troop] = take
+                row["Free Capacity"] = (
+                    march_capacity - row["Total"]
+                )
 
-                remaining[troop] -= take
+                rows.append(row)
 
-                room -= take
+            remaining = {
+                "Archers": 0,
+                "Cavalry": 0,
+                "Infantry": 0
+            }
 
-            row["Total"] = march_capacity - room
-
-            row["Free Capacity"] = room
-
-            rows.append(row)
-
-        st.session_state.bear_result = {
-            "rows": rows,
-            "remaining": remaining,
-            "deployed": sum(
-                row["Total"] for row in rows
-            ),
-            "capacity": int(march_capacity)
-        }
+            st.session_state.bear_result = {
+                "rows": rows,
+                "remaining": remaining,
+                "deployed": sum(
+                    row["Total"] for row in rows
+                ),
+                "capacity": int(march_capacity)
+            }
 
     # ======================================
     # DISPLAY RESULTS
@@ -583,13 +558,11 @@ elif st.session_state.page == "Bear Trap":
 
         st.divider()
 
-        st.markdown("## YOUR MARCHES")
+        st.markdown("## YOUR EQUAL MARCHES")
 
         for row in result["rows"]:
 
-            st.markdown(
-                f"### MARCH {row['March']}"
-            )
+            st.markdown(f"### MARCH {row['March']}")
 
             st.progress(
                 min(
@@ -599,26 +572,15 @@ elif st.session_state.page == "Bear Trap":
             )
 
             st.metric(
-                "TROOPS DEPLOYED",
+                "TOTAL TROOPS DEPLOYED",
                 f"{row['Total']:,}"
             )
 
             col1, col2, col3 = st.columns(3)
 
-            col1.metric(
-                "ARCHERS",
-                f"{row['Archers']:,}"
-            )
-
-            col2.metric(
-                "CAVALRY",
-                f"{row['Cavalry']:,}"
-            )
-
-            col3.metric(
-                "INFANTRY",
-                f"{row['Infantry']:,}"
-            )
+            col1.metric("ARCHERS", f"{row['Archers']:,}")
+            col2.metric("CAVALRY", f"{row['Cavalry']:,}")
+            col3.metric("INFANTRY", f"{row['Infantry']:,}")
 
             st.caption(
                 f"Free capacity: {row['Free Capacity']:,}"
@@ -669,12 +631,8 @@ elif st.session_state.page == "Bear Trap":
             hide_index=True
         )
 
-        st.success(
-            "MARCH CALCULATION COMPLETE"
-        )
+        st.success("EQUAL MARCH CALCULATION COMPLETE")
 
     st.divider()
 
-    st.caption(
-        "NCL WAR ROOM • ALLIANCE OPERATIONS"
-    )
+    st.caption("NCL WAR ROOM • ALLIANCE OPERATIONS")
