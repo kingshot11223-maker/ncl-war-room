@@ -1,6 +1,5 @@
 import streamlit as st
 import pandas as pd
-import streamlit.components.v1 as components
 import math
 from io import BytesIO
 from datetime import datetime
@@ -39,6 +38,19 @@ div[data-testid="stAlert"],div[data-testid="stAlertContainer"],div[data-testid="
 div[data-testid="stAlert"] *,div[data-testid="stAlertContainer"] * {color:#fff!important;-webkit-text-fill-color:#fff!important;fill:#fff!important;font-weight:600!important;}
 .stApp label,.stApp label p,.stApp h1,.stApp h2,.stApp h3,div[data-testid="stCaptionContainer"],div[data-testid="stCaptionContainer"] p,div[data-testid="stMetricLabel"] p {color:#111!important;-webkit-text-fill-color:#111!important;}
 div[data-testid="stNumberInput"] button svg {fill:#fff!important;color:#fff!important;}
+/* Keep dark expander headers readable on the white app theme. */
+div[data-testid="stExpander"] details > summary,
+div[data-testid="stExpander"] details > summary p,
+div[data-testid="stExpander"] details > summary span,
+div[data-testid="stExpander"] details > summary svg {
+    color:#fff!important;
+    -webkit-text-fill-color:#fff!important;
+    fill:#fff!important;
+}
+div[data-testid="stExpander"] details > summary {background:#171717!important;}
+div[data-testid="stExpander"] details > summary:hover {background:#292929!important;}
+div[data-testid="stExpander"] details > div {background:#fff!important;color:#111!important;}
+div[data-testid="stExpander"] details > div * {color:#111!important;-webkit-text-fill-color:#111!important;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -377,17 +389,19 @@ elif st.session_state.page=="Event Calendar":
 
     st.divider()
     st.markdown("### KINGDOM 2080 SCHEDULE")
-    st.caption("Live calendar supplied by Kingshot.net. It includes event dates, current/upcoming status and time information when available for the selected kingdom.")
-    try:
-        components.iframe(
-            "https://kingshot.net/calendar?kingdom=2080",
-            height=1250,
-            scrolling=True
-        )
-    except Exception as exc:
-        st.error("The calendar could not be displayed inside this page.")
-        st.caption(f"Embed error: {exc}")
-        st.markdown("Open the calendar source: https://kingshot.net/calendar?kingdom=2080")
+    st.warning(
+        "The live Kingshot.net calendar blocks display inside this app, which is why the area appeared blank. "
+        "The event categories above are shown natively here; live dates and countdowns are not connected yet."
+    )
+    st.markdown("#### Event directory")
+    st.caption("Use the category selector above to filter the event list. All event times and dates must be confirmed in the in-game event centre.")
+    st.markdown(
+        "<div style='border:1px solid #ddd;border-radius:16px;padding:18px;background:#fafafa;'>"
+        "<div style='font-weight:800;font-size:18px;color:#111;'>KINGDOM 2080</div>"
+        "<div style='color:#555;margin-top:6px;'>Native event directory is active. Live schedule integration is pending a usable data feed from the calendar provider.</div>"
+        "</div>",
+        unsafe_allow_html=True
+    )
 
     st.divider()
     st.caption("NCL WAR ROOM • KINGDOM 2080 • EVENT DATES SHOULD BE VERIFIED IN-GAME")
