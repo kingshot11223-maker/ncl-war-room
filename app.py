@@ -78,7 +78,7 @@ header, footer {visibility: hidden;}
     letter-spacing: 2px;
 }
 
-/* ALL BUTTONS: BLACK WITH WHITE TEXT */
+/* BUTTONS */
 
 .stButton > button {
     background: #000000 !important;
@@ -98,12 +98,13 @@ header, footer {visibility: hidden;}
     border: 1px solid #000000 !important;
 }
 
-/* TROOP INPUT NUMBERS - WHITE FONT */
+/* NUMBER INPUTS - VISIBLE WHITE TEXT */
 
 div[data-testid="stNumberInput"] input {
     color: #ffffff !important;
     background: #000000 !important;
     -webkit-text-fill-color: #ffffff !important;
+    caret-color: #ffffff !important;
     font-size: 24px !important;
     font-weight: 800 !important;
     border: 1px solid #777777 !important;
@@ -114,6 +115,26 @@ div[data-testid="stNumberInput"] input {
 div[data-testid="stNumberInput"] button {
     color: #ffffff !important;
     background: #222222 !important;
+}
+
+div[data-testid="stNumberInput"] button:hover {
+    color: #ffffff !important;
+    background: #444444 !important;
+}
+
+/* INFO BOX - FIX DARK TEXT */
+
+div[data-testid="stAlert"] {
+    background: #1e293b !important;
+    border: 1px solid #334155 !important;
+    border-radius: 14px !important;
+}
+
+div[data-testid="stAlert"] p,
+div[data-testid="stAlert"] span,
+div[data-testid="stAlert"] [data-testid="stMarkdownContainer"] {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
 }
 
 /* METRICS */
@@ -246,7 +267,7 @@ elif st.session_state.page == "Home":
         <div class="section-title">BEAR TRAP</div>
         <p style="color:#666;">Troop Deployment Centre</p>
         <p style="font-size:12px;color:#888;">
-        95,000 TROOPS PER MARCH
+        CUSTOM TROOP CAPACITY
         </p>
     </div>
     """, unsafe_allow_html=True)
@@ -276,10 +297,40 @@ elif st.session_state.page == "Bear Trap":
 
     st.markdown("## MARCH CONFIGURATION")
 
+    # CUSTOM MARCH CAPACITY
+
     st.info(
-        "95,000 maximum per march | "
+        "CUSTOM CAPACITY ENABLED | "
         "Priority: Archers → Cavalry → Infantry"
     )
+
+    capacity_mode = st.selectbox(
+        "CAPACITY PRESET",
+        ["Custom", "90,000", "95,000", "100,000", "105,000", "110,000"],
+        key="capacity_mode"
+    )
+
+    if capacity_mode == "Custom":
+
+        march_capacity = st.number_input(
+            "CUSTOM CAPACITY PER MARCH",
+            min_value=1,
+            max_value=1000000,
+            value=95000,
+            step=1000,
+            key="custom_capacity"
+        )
+
+    else:
+        march_capacity = int(capacity_mode.replace(",", ""))
+
+    st.caption(
+        f"Current march capacity: {march_capacity:,} troops"
+    )
+
+    st.divider()
+
+    # TROOP INPUTS
 
     a, b, c = st.columns(3)
 
@@ -326,9 +377,15 @@ elif st.session_state.page == "Bear Trap":
     x, y = st.columns(2)
 
     x.metric("TOTAL TROOPS", f"{total_troops:,}")
-    y.metric("TOTAL MARCH CAPACITY", f"{marches * 95000:,}")
+
+    y.metric(
+        "TOTAL MARCH CAPACITY",
+        f"{marches * march_capacity:,}"
+    )
 
     st.markdown("### DEPLOYMENT")
+
+    # CALCULATE MARCHES
 
     if st.button("CALCULATE MARCHES", use_container_width=True):
 
@@ -342,7 +399,8 @@ elif st.session_state.page == "Bear Trap":
 
         for i in range(int(marches)):
 
-            room = 95000
+            room = int(march_capacity)
+
             row = {"March": i + 1}
 
             for troop in ("Archers", "Cavalry", "Infantry"):
@@ -353,7 +411,7 @@ elif st.session_state.page == "Bear Trap":
                 remaining[troop] -= take
                 room -= take
 
-            row["Total"] = 95000 - room
+            row["Total"] = march_capacity - room
             row["Free Capacity"] = room
 
             rows.append(row)
@@ -361,21 +419,29 @@ elif st.session_state.page == "Bear Trap":
         st.session_state.bear_result = {
             "rows": rows,
             "remaining": remaining,
-            "deployed": sum(row["Total"] for row in rows)
+            "deployed": sum(row["Total"] for row in rows),
+            "capacity": int(march_capacity)
         }
+
+    # DISPLAY RESULTS
 
     result = st.session_state.bear_result
 
     if result:
 
+        result_capacity = result["capacity"]
+
         st.divider()
+
         st.markdown("## YOUR MARCHES")
 
         for row in result["rows"]:
 
             st.markdown(f"### MARCH {row['March']}")
 
-            st.progress(row["Total"] / 95000)
+            st.progress(
+                min(row["Total"] / result_capacity, 1.0)
+            )
 
             st.metric(
                 "TROOPS DEPLOYED",
@@ -398,7 +464,10 @@ elif st.session_state.page == "Bear Trap":
 
         s1, s2 = st.columns(2)
 
-        s1.metric("TOTAL DEPLOYED", f"{result['deployed']:,}")
+        s1.metric(
+            "TOTAL DEPLOYED",
+            f"{result['deployed']:,}"
+        )
 
         s2.metric(
             "TOTAL REMAINING",
@@ -407,9 +476,20 @@ elif st.session_state.page == "Bear Trap":
 
         r1, r2, r3 = st.columns(3)
 
-        r1.metric("ARCHERS LEFT", f"{result['remaining']['Archers']:,}")
-        r2.metric("CAVALRY LEFT", f"{result['remaining']['Cavalry']:,}")
-        r3.metric("INFANTRY LEFT", f"{result['remaining']['Infantry']:,}")
+        r1.metric(
+            "ARCHERS LEFT",
+            f"{result['remaining']['Archers']:,}"
+        )
+
+        r2.metric(
+            "CAVALRY LEFT",
+            f"{result['remaining']['Cavalry']:,}"
+        )
+
+        r3.metric(
+            "INFANTRY LEFT",
+            f"{result['remaining']['Infantry']:,}"
+        )
 
         st.dataframe(
             pd.DataFrame(result["rows"]),
@@ -420,4 +500,5 @@ elif st.session_state.page == "Bear Trap":
         st.success("MARCH CALCULATION COMPLETE")
 
     st.divider()
+
     st.caption("NCL WAR ROOM • ALLIANCE OPERATIONS")
