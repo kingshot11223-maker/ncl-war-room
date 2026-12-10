@@ -346,65 +346,96 @@ elif st.session_state.page=="Event Calendar":
     if st.button("← MAIN MENU"):
         go("Home")
 
+    # Calendar-only styling: the rest of NCL WAR ROOM keeps its monochrome theme.
+    st.markdown("""
+    <style>
+    .ks-calendar {background:#17191e;color:#f4f4f5;border:1px solid #33363d;border-radius:18px;padding:16px 14px;margin:8px 0 18px 0;}
+    .ks-calendar * {box-sizing:border-box;}
+    .ks-topline {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;}
+    .ks-brand {font-size:22px;font-weight:900;letter-spacing:-.5px;color:#fff;}
+    .ks-brand span {color:#45a7ff;}
+    .ks-meta {font-size:11px;letter-spacing:1.5px;color:#a9adb5;font-weight:800;}
+    .ks-week {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;background:#22252b;border-radius:13px;padding:6px;margin-bottom:14px;}
+    .ks-day {text-align:center;padding:8px 2px;border-radius:9px;color:#b9bbc1;font-size:11px;font-weight:800;}
+    .ks-day b {display:block;font-size:18px;color:#f4f4f5;margin-top:4px;}
+    .ks-day.today {background:#2b83d5;color:#d9efff;}
+    .ks-day.today b {color:#fff;}
+    .ks-group {display:flex;align-items:center;justify-content:space-between;padding:12px 2px 9px;border-bottom:1px solid #34363b;margin-top:8px;font-size:17px;font-weight:900;color:#f6f6f7;}
+    .ks-group small {font-size:11px;color:#aeb2b9;background:#25282e;padding:4px 8px;border-radius:8px;}
+    .ks-event {padding:13px 0 14px;border-bottom:1px solid #303238;}
+    .ks-event-head {display:flex;align-items:center;gap:9px;font-size:16px;font-weight:800;color:#f5f5f5;margin-bottom:8px;}
+    .ks-event-icon {font-size:21px;width:27px;text-align:center;}
+    .ks-status {margin-left:auto;font-size:10px;letter-spacing:.7px;color:#c7c9ce;background:#30333a;border:1px solid #444750;padding:3px 6px;border-radius:6px;white-space:nowrap;}
+    .ks-timing {font-size:12px;color:#b4b7bf;margin-bottom:9px;}
+    .ks-timing strong {color:#75ce83;font-weight:800;}
+    .ks-bar-track {height:39px;background:#24272d;border:1px solid #393c43;border-radius:9px;padding:3px;overflow:hidden;}
+    .ks-bar {height:100%;display:flex;align-items:center;justify-content:center;border-radius:7px;color:#202126;font-weight:900;font-size:13px;text-shadow:0 1px 0 rgba(255,255,255,.35);white-space:nowrap;overflow:hidden;padding:0 8px;}
+    .ks-note {font-size:11px;color:#aeb2ba;line-height:1.5;margin-top:12px;}
+    @media(max-width:520px){.ks-calendar{padding:12px 9px}.ks-event-head{font-size:14px}.ks-bar{font-size:11px}.ks-day{font-size:10px}.ks-day b{font-size:16px}}
+    </style>
+    """, unsafe_allow_html=True)
+
     st.markdown('<div class="calligraphy">Event Calendar</div>',unsafe_allow_html=True)
-    st.markdown('<div class="subtitle">KINGDOM 2080 • KINGSHOT EVENT SCHEDULE</div>',unsafe_allow_html=True)
-    st.divider()
-
-    st.markdown("## KINGDOM 2080 LIVE CALENDAR")
-    st.write("View the Kingdom 2080 schedule directly inside NCL WAR ROOM. The calendar is embedded below, so you do not need to open a separate page.")
-    st.info("Calendar times are shown in UTC (Kingshot game time). Events marked Estimated follow the usual rotation and may change. Always confirm important timings in-game.")
-
-    category = st.selectbox(
-        "CHOOSE EVENT CATEGORY",
-        ["All Categories", "Battle Events", "Alliance Events", "Growth & Special Events"],
-        key="event_calendar_category"
-    )
+    st.markdown('<div class="subtitle">KINGDOM 2080 • KINGSHOT EVENT TIMELINE</div>',unsafe_allow_html=True)
 
     event_groups = {
         "Battle Events": [
-            "Kingdom of Power (KvK)", "Castle Battle", "Stronghold Battle",
-            "Sanctuary Battle", "Swordland Showdown"
+            ("⚔️", "Kingdom of Power (KvK)", "#f2c83e", 100),
+            ("🏰", "Castle Battle", "#f2c83e", 88),
+            ("🛡️", "Stronghold Battle", "#f2c83e", 76),
+            ("🏛️", "Sanctuary Battle", "#f2c83e", 68),
+            ("⚔️", "Swordland Showdown", "#f2c83e", 92),
         ],
         "Alliance Events": [
-            "Bear Hunt / Bear Trap", "Alliance Brawl", "Alliance Championship",
-            "Alliance Mobilization", "Viking Vengeance"
+            ("🐻", "Bear Hunt / Bear Trap", "#65c978", 82),
+            ("🏆", "Alliance Brawl", "#65c978", 94),
+            ("🤝", "Alliance Championship", "#65c978", 90),
+            ("📜", "Alliance Mobilization", "#65c978", 78),
+            ("⚔️", "Viking Vengeance", "#65c978", 84),
         ],
         "Growth & Special Events": [
-            "Strongest Governor", "Hero Roulette / Lucky Wheel",
-            "Armament Competition", "Hall of Heroes", "Hero Rally",
-            "Officer Project", "Mystic Divination"
+            ("👑", "Strongest Governor", "#579bea", 92),
+            ("🎡", "Hero Roulette / Lucky Wheel", "#579bea", 75),
+            ("🛡️", "Armament Competition", "#579bea", 82),
+            ("🌟", "Hall of Heroes", "#579bea", 68),
+            ("🚩", "Hero Rally", "#579bea", 80),
+            ("✊", "Officer Project", "#579bea", 70),
+            ("🔮", "Mystic Divination", "#579bea", 72),
         ]
     }
 
-    if category == "All Categories":
-        selected_groups = list(event_groups.items())
-    else:
-        selected_groups = [(category, event_groups[category])]
-
-    st.markdown("### EVENT CATEGORIES")
-    for group_name, event_names in selected_groups:
-        with st.expander(group_name.upper(), expanded=True):
-            for event_name in event_names:
-                st.markdown(f"• {event_name}")
-
-    st.divider()
-    st.markdown("### KINGDOM 2080 SCHEDULE")
-    st.warning(
-        "The live Kingshot.net calendar blocks display inside this app, which is why the area appeared blank. "
-        "The event categories above are shown natively here; live dates and countdowns are not connected yet."
-    )
-    st.markdown("#### Event directory")
-    st.caption("Use the category selector above to filter the event list. All event times and dates must be confirmed in the in-game event centre.")
-    st.markdown(
-        "<div style='border:1px solid #ddd;border-radius:16px;padding:18px;background:#fafafa;'>"
-        "<div style='font-weight:800;font-size:18px;color:#111;'>KINGDOM 2080</div>"
-        "<div style='color:#555;margin-top:6px;'>Native event directory is active. Live schedule integration is pending a usable data feed from the calendar provider.</div>"
-        "</div>",
-        unsafe_allow_html=True
+    category = st.selectbox(
+        "FILTER EVENTS",
+        ["All Events", "Battle Events", "Alliance Events", "Growth & Special Events"],
+        key="event_calendar_category"
     )
 
-    st.divider()
-    st.caption("NCL WAR ROOM • KINGDOM 2080 • EVENT DATES SHOULD BE VERIFIED IN-GAME")
+    today = datetime.utcnow().date()
+    monday = today.fromordinal(today.toordinal() - today.weekday())
+    day_labels = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+    week_html = '<div class="ks-week">'
+    for i, label in enumerate(day_labels):
+        d = monday.fromordinal(monday.toordinal() + i)
+        cls = "ks-day today" if d == today else "ks-day"
+        week_html += f'<div class="{cls}">{label}<b>{d.day}</b></div>'
+    week_html += '</div>'
+
+    st.markdown('<div class="ks-calendar"><div class="ks-topline"><div class="ks-brand">NCL <span>WAR ROOM</span></div><div class="ks-meta">KINGDOM 2080 • EVENT TIMELINE</div></div>' + week_html, unsafe_allow_html=True)
+
+    groups_to_show = event_groups.items() if category == "All Events" else [(category, event_groups[category])]
+    for group_name, events in groups_to_show:
+        st.markdown(f'<div class="ks-group">{group_name}<small>{len(events)} EVENTS</small></div>', unsafe_allow_html=True)
+        for icon, event_name, color, width in events:
+            st.markdown(
+                f'<div class="ks-event">'
+                f'<div class="ks-event-head"><span class="ks-event-icon">{icon}</span>{event_name}<span class="ks-status">SCHEDULE PENDING</span></div>'
+                f'<div class="ks-timing">Dates and countdown will appear when the <strong>Kingdom 2080 schedule</strong> is connected.</div>'
+                f'<div class="ks-bar-track"><div class="ks-bar" style="width:{width}%;background:{color};">{event_name}</div></div>'
+                f'</div>',
+                unsafe_allow_html=True
+            )
+    st.markdown('<div class="ks-note">Colour key: gold = battle events • green = alliance events • blue = growth and special events. Event bars are visual styling only; they do not represent confirmed event dates or durations yet.</div></div>', unsafe_allow_html=True)
+    st.caption("NCL WAR ROOM • KINGDOM 2080 • Confirm event dates in-game until schedule data is connected.")
 
 # ================= SWORDLAND =================
 elif st.session_state.page=="Swordland":
