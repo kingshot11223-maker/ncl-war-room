@@ -1,3 +1,4 @@
+
 import streamlit as st
 import pandas as pd
 
@@ -191,9 +192,8 @@ div[data-testid="stDataFrame"] {
     border-radius: 12px;
 }
 
-/* ================= VISIBILITY FIX ================= */
+/* VISIBILITY FIX */
 
-/* Info / success boxes: black box, white text (works in light and dark mode) */
 div[data-testid="stAlert"],
 div[data-testid="stAlertContainer"],
 div[data-testid="stAlert"] > div {
@@ -209,14 +209,12 @@ div[data-testid="stAlertContainer"] * {
     font-weight: 600 !important;
 }
 
-/* Button labels: white text on black buttons */
 .stButton > button *,
 .stButton > button p {
     color: #ffffff !important;
     -webkit-text-fill-color: #ffffff !important;
 }
 
-/* Labels, headings and captions: always dark on white page */
 .stApp label,
 .stApp label p,
 .stApp h1, .stApp h2, .stApp h3,
@@ -227,7 +225,6 @@ div[data-testid="stMetricLabel"] p {
     -webkit-text-fill-color: #111111 !important;
 }
 
-/* Number input + / - icons */
 div[data-testid="stNumberInput"] button svg {
     fill: #ffffff !important;
     color: #ffffff !important;
@@ -243,6 +240,9 @@ if "page" not in st.session_state:
 
 if "bear_result" not in st.session_state:
     st.session_state.bear_result = None
+
+if "ratio_result" not in st.session_state:
+    st.session_state.ratio_result = None
 
 
 def go(page):
@@ -288,6 +288,54 @@ def distribute_evenly(amount, capacities):
                 break
 
     return allocation, remaining
+
+
+# ================= RATIO CALCULATOR =================
+
+def calculate_ratio(capacity, infantry, cavalry, archers):
+
+    total_ratio = infantry + cavalry + archers
+
+    if total_ratio <= 0:
+        return None
+
+    ratios = [
+        infantry / total_ratio,
+        cavalry / total_ratio,
+        archers / total_ratio
+    ]
+
+    exact_values = [
+        capacity * ratio for ratio in ratios
+    ]
+
+    troop_values = [
+        int(value) for value in exact_values
+    ]
+
+    remainder = capacity - sum(troop_values)
+
+    fractions = [
+        exact_values[i] - troop_values[i]
+        for i in range(3)
+    ]
+
+    order = sorted(
+        range(3),
+        key=lambda i: fractions[i],
+        reverse=True
+    )
+
+    for i in range(remainder):
+        troop_values[order[i]] += 1
+
+    return {
+        "Infantry": troop_values[0],
+        "Cavalry": troop_values[1],
+        "Archers": troop_values[2],
+        "ratios": ratios,
+        "total": capacity
+    }
 
 
 # ================= WELCOME PAGE =================
@@ -362,6 +410,19 @@ elif st.session_state.page == "Home":
 
     if st.button("OPEN BEAR TRAP", use_container_width=True):
         go("Bear Trap")
+
+    st.markdown("""
+    <div class="hero">
+        <div class="section-title">RATIO-BASED TROOP FORMATION</div>
+        <p style="color:#666;">Custom Troop Ratio Calculator</p>
+        <p style="font-size:12px;color:#888;">
+        BUILD YOUR OWN TROOP FORMATION
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    if st.button("OPEN RATIO FORMATION", use_container_width=True):
+        go("Ratio Formation")
 
 
 # ================= BEAR TRAP =================
@@ -584,6 +645,177 @@ elif st.session_state.page == "Bear Trap":
         )
 
         st.success("FORMATION CALCULATED")
+
+    st.divider()
+    st.caption("NCL WAR ROOM • ALLIANCE OPERATIONS")
+
+
+# ================= RATIO FORMATION PAGE =================
+
+elif st.session_state.page == "Ratio Formation":
+
+    if st.button("← MAIN MENU"):
+        go("Home")
+
+    st.markdown(
+        '<div class="calligraphy">Ratio Formation</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="subtitle">CUSTOM TROOP FORMATION CENTRE</div>',
+        unsafe_allow_html=True
+    )
+
+    st.divider()
+
+    st.markdown("## MARCH CAPACITY")
+
+    capacity = st.number_input(
+        "TOTAL MARCH CAPACITY",
+        min_value=1,
+        max_value=500000,
+        value=95000,
+        step=1000,
+        key="ratio_capacity"
+    )
+
+    st.markdown("## SET YOUR TROOP RATIO")
+
+    st.info(
+        "Enter any custom ratio. The app will automatically "
+        "convert it into troop numbers."
+    )
+
+    a, b, c = st.columns(3)
+
+    with a:
+        infantry_ratio = st.number_input(
+            "🛡️ INFANTRY RATIO",
+            min_value=0,
+            max_value=10000,
+            value=10,
+            step=1,
+            key="ratio_infantry"
+        )
+
+    with b:
+        cavalry_ratio = st.number_input(
+            "🐎 CAVALRY RATIO",
+            min_value=0,
+            max_value=10000,
+            value=20,
+            step=1,
+            key="ratio_cavalry"
+        )
+
+    with c:
+        archer_ratio = st.number_input(
+            "🏹 ARCHER RATIO",
+            min_value=0,
+            max_value=10000,
+            value=70,
+            step=1,
+            key="ratio_archers"
+        )
+
+    total_ratio = (
+        infantry_ratio + cavalry_ratio + archer_ratio
+    )
+
+    st.divider()
+
+    st.markdown("### RATIO OVERVIEW")
+
+    r1, r2, r3 = st.columns(3)
+
+    r1.metric("INFANTRY", f"{infantry_ratio}")
+    r2.metric("CAVALRY", f"{cavalry_ratio}")
+    r3.metric("ARCHERS", f"{archer_ratio}")
+
+    st.caption(f"Total ratio: {total_ratio}")
+
+    if st.button(
+        "CALCULATE TROOP FORMATION",
+        use_container_width=True
+    ):
+
+        if total_ratio <= 0:
+            st.session_state.ratio_result = None
+            st.error("Please enter at least one positive ratio.")
+
+        else:
+            st.session_state.ratio_result = calculate_ratio(
+                int(capacity),
+                int(infantry_ratio),
+                int(cavalry_ratio),
+                int(archer_ratio)
+            )
+
+    result = st.session_state.ratio_result
+
+    if result:
+
+        st.divider()
+
+        st.markdown("## YOUR TROOP FORMATION")
+
+        st.metric(
+            "TOTAL MARCH CAPACITY",
+            f"{result['total']:,}"
+        )
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "🛡️ INFANTRY",
+            f"{result['Infantry']:,}"
+        )
+
+        col2.metric(
+            "🐎 CAVALRY",
+            f"{result['Cavalry']:,}"
+        )
+
+        col3.metric(
+            "🏹 ARCHERS",
+            f"{result['Archers']:,}"
+        )
+
+        st.markdown("### FORMATION BREAKDOWN")
+
+        formation_rows = [
+            {
+                "Troop": "Infantry",
+                "Ratio": infantry_ratio,
+                "Percentage": f"{result['ratios'][0] * 100:.2f}%",
+                "Troops": result["Infantry"]
+            },
+            {
+                "Troop": "Cavalry",
+                "Ratio": cavalry_ratio,
+                "Percentage": f"{result['ratios'][1] * 100:.2f}%",
+                "Troops": result["Cavalry"]
+            },
+            {
+                "Troop": "Archers",
+                "Ratio": archer_ratio,
+                "Percentage": f"{result['ratios'][2] * 100:.2f}%",
+                "Troops": result["Archers"]
+            }
+        ]
+
+        st.dataframe(
+            pd.DataFrame(formation_rows),
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.success("TROOP FORMATION CALCULATED")
+
+        st.caption(
+            "The troop numbers always add up to the selected march capacity."
+        )
 
     st.divider()
     st.caption("NCL WAR ROOM • ALLIANCE OPERATIONS")
