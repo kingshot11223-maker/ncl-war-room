@@ -1,6 +1,7 @@
 
 import streamlit as st
 import pandas as pd
+import math
 
 st.set_page_config(
     page_title="NCL WAR ROOM",
@@ -100,7 +101,7 @@ header, footer {
     border: 1px solid #000000 !important;
 }
 
-/* FORCE WHITE TEXT IN ALL INPUT BOXES */
+/* INPUTS */
 
 .stApp input,
 .stApp textarea,
@@ -114,8 +115,6 @@ header, footer {
     font-weight: 800 !important;
     opacity: 1 !important;
 }
-
-/* NUMBER INPUT BOX */
 
 div[data-testid="stNumberInput"] {
     background: transparent !important;
@@ -290,51 +289,173 @@ def distribute_evenly(amount, capacities):
     return allocation, remaining
 
 
-# ================= RATIO CALCULATOR =================
+# ================= RATIO ALLOCATION =================
 
-def calculate_ratio(capacity, infantry, cavalry, archers):
+def allocate_by_ratio(target, weights, available):
+    """
+    Allocates a target troop total according to ratio weights.
+    If a troop type runs short, its share is redistributed
+    among the other available troop types.
+    """
 
-    total_ratio = infantry + cavalry + archers
+    allocation = [0, 0, 0]
+    remaining = int(target)
 
-    if total_ratio <= 0:
-        return None
+    while remaining > 0:
 
-    ratios = [
-        infantry / total_ratio,
-        cavalry / total_ratio,
-        archers / total_ratio
+        active = [
+            i for i in range(3)
+            if weights[i] > 0
+            and allocation[i] < available[i]
+        ]
+
+        # If all preferred ratio troops are exhausted,
+        # use any remaining troop types equally.
+        if not active:
+            active = [
+                i for i in range(3)
+                if allocation[i] < available[i]
+            ]
+
+            if not active:
+                break
+
+            current_weights = [1, 1, 1]
+
+        else:
+            current_weights = weights
+
+        weight_total = sum(current_weights[i] for i in active)
+
+        if weight_total <= 0:
+            break
+
+        exact_shares = {
+            i: remaining * current_weights[i] / weight_total
+            for i in active
+        }
+
+        assigned = 0
+
+        # First distribute whole-number shares.
+        for i in active:
+            share = math.floor(exact_shares[i])
+            room = available[i] - allocation[i]
+            take = min(share, room)
+
+            allocation[i] += take
+            assigned += take
+
+        remaining -= assigned
+
+        if remaining <= 0:
+            break
+
+        # If rounding leaves a small remainder,
+        # distribute one troop at a time by largest fraction.
+        if assigned == 0:
+
+            candidates = [
+                i for i in active
+                if allocation[i] < available[i]
+            ]
+
+            if not candidates:
+                break
+
+            candidates.sort(
+                key=lambda i: (
+                    exact_shares[i] - math.floor(exact_shares[i])
+                ),
+                reverse=True
+            )
+
+            for i in candidates:
+                if remaining <= 0:
+                    break
+
+                allocation[i] += 1
+                remaining -= 1
+
+    return allocation
+
+
+def calculate_ratio_marches(
+    infantry,
+    cavalry,
+    archers,
+    capacity,
+    marches,
+    infantry_ratio,
+    cavalry_ratio,
+    archer_ratio
+):
+
+    available = [
+        int(infantry),
+        int(cavalry),
+        int(archers)
     ]
 
-    exact_values = [
-        capacity * ratio for ratio in ratios
+    weights = [
+        int(infantry_ratio),
+        int(cavalry_ratio),
+        int(archer_ratio)
     ]
 
-    troop_values = [
-        int(value) for value in exact_values
-    ]
+    total_available = sum(available)
+    total_capacity = int(capacity) * int(marches)
 
-    remainder = capacity - sum(troop_values)
+    total_to_deploy = min(total_available, total_capacity)
 
-    fractions = [
-        exact_values[i] - troop_values[i]
-        for i in range(3)
-    ]
+    # Equalize the total troop count across marches.
+    base_per_march = total_to_deploy // marches
+    extra_troops = total_to_deploy % marches
 
-    order = sorted(
-        range(3),
-        key=lambda i: fractions[i],
-        reverse=True
-    )
+    rows = []
 
-    for i in range(remainder):
-        troop_values[order[i]] += 1
+    for march_index in range(marches):
+
+        target = base_per_march
+
+        if march_index < extra_troops:
+            target += 1
+
+        formation = allocate_by_ratio(
+            target,
+            weights,
+            available
+        )
+
+        available = [
+            available[i] - formation[i]
+            for i in range(3)
+        ]
+
+        total = sum(formation)
+
+        rows.append({
+            "March": march_index + 1,
+            "Infantry": formation[0],
+            "Cavalry": formation[1],
+            "Archers": formation[2],
+            "Total": total,
+            "Free Capacity": capacity - total
+        })
+
+    deployed = sum(row["Total"] for row in rows)
 
     return {
-        "Infantry": troop_values[0],
-        "Cavalry": troop_values[1],
-        "Archers": troop_values[2],
-        "ratios": ratios,
-        "total": capacity
+        "rows": rows,
+        "deployed": deployed,
+        "remaining": {
+            "Infantry": available[0],
+            "Cavalry": available[1],
+            "Archers": available[2]
+        },
+        "capacity": capacity,
+        "total_capacity": total_capacity,
+        "total_available": total_available
     }
 
 
@@ -669,22 +790,92 @@ elif st.session_state.page == "Ratio Formation":
 
     st.divider()
 
-    st.markdown("## MARCH CAPACITY")
+    # ================= AVAILABLE TROOPS =================
 
-    capacity = st.number_input(
-        "TOTAL MARCH CAPACITY",
-        min_value=1,
-        max_value=500000,
-        value=95000,
-        step=1000,
-        key="ratio_capacity"
+    st.markdown("## 1. YOUR AVAILABLE TROOPS")
+
+    st.caption(
+        "Enter your total troop inventory, just like Bear Trap."
     )
 
-    st.markdown("## SET YOUR TROOP RATIO")
+    a, b, c = st.columns(3)
+
+    with a:
+        archers = st.number_input(
+            "🏹 TOTAL ARCHERS",
+            min_value=0,
+            value=0,
+            step=1000,
+            key="ratio_available_archers"
+        )
+
+    with b:
+        cavalry = st.number_input(
+            "🐎 TOTAL CAVALRY",
+            min_value=0,
+            value=0,
+            step=1000,
+            key="ratio_available_cavalry"
+        )
+
+    with c:
+        infantry = st.number_input(
+            "🛡️ TOTAL INFANTRY",
+            min_value=0,
+            value=0,
+            step=1000,
+            key="ratio_available_infantry"
+        )
+
+    total_troops = int(archers + cavalry + infantry)
+
+    st.metric(
+        "TOTAL AVAILABLE TROOPS",
+        f"{total_troops:,}"
+    )
+
+    st.divider()
+
+    # ================= MARCH SETTINGS =================
+
+    st.markdown("## 2. CUSTOM MARCH SETTINGS")
+
+    a, b = st.columns(2)
+
+    with a:
+        capacity = st.number_input(
+            "CUSTOM MARCH CAPACITY",
+            min_value=1,
+            max_value=500000,
+            value=95000,
+            step=1000,
+            key="ratio_capacity"
+        )
+
+    with b:
+        marches = st.number_input(
+            "NUMBER OF MARCHES",
+            min_value=1,
+            max_value=20,
+            value=1,
+            step=1,
+            key="ratio_marches"
+        )
+
+    st.metric(
+        "TOTAL MARCH CAPACITY",
+        f"{int(capacity) * int(marches):,}"
+    )
+
+    st.divider()
+
+    # ================= CUSTOM RATIO =================
+
+    st.markdown("## 3. CUSTOM TROOP RATIO")
 
     st.info(
-        "Enter any custom ratio. The app will automatically "
-        "convert it into troop numbers."
+        "Set any ratio you want. If one troop type runs short, "
+        "its share will be redistributed among the other available troops."
     )
 
     a, b, c = st.columns(3)
@@ -723,17 +914,11 @@ elif st.session_state.page == "Ratio Formation":
         infantry_ratio + cavalry_ratio + archer_ratio
     )
 
+    st.caption(f"Combined ratio: {total_ratio}")
+
     st.divider()
 
-    st.markdown("### RATIO OVERVIEW")
-
-    r1, r2, r3 = st.columns(3)
-
-    r1.metric("INFANTRY", f"{infantry_ratio}")
-    r2.metric("CAVALRY", f"{cavalry_ratio}")
-    r3.metric("ARCHERS", f"{archer_ratio}")
-
-    st.caption(f"Total ratio: {total_ratio}")
+    # ================= CALCULATE =================
 
     if st.button(
         "CALCULATE TROOP FORMATION",
@@ -744,13 +929,23 @@ elif st.session_state.page == "Ratio Formation":
             st.session_state.ratio_result = None
             st.error("Please enter at least one positive ratio.")
 
+        elif total_troops <= 0:
+            st.session_state.ratio_result = None
+            st.error("Please enter your available troops.")
+
         else:
-            st.session_state.ratio_result = calculate_ratio(
-                int(capacity),
-                int(infantry_ratio),
-                int(cavalry_ratio),
-                int(archer_ratio)
+            st.session_state.ratio_result = calculate_ratio_marches(
+                infantry=int(infantry),
+                cavalry=int(cavalry),
+                archers=int(archers),
+                capacity=int(capacity),
+                marches=int(marches),
+                infantry_ratio=int(infantry_ratio),
+                cavalry_ratio=int(cavalry_ratio),
+                archer_ratio=int(archer_ratio)
             )
+
+    # ================= RESULTS =================
 
     result = st.session_state.ratio_result
 
@@ -758,64 +953,107 @@ elif st.session_state.page == "Ratio Formation":
 
         st.divider()
 
-        st.markdown("## YOUR TROOP FORMATION")
+        st.markdown("## YOUR MARCH FORMATION")
 
         st.metric(
-            "TOTAL MARCH CAPACITY",
-            f"{result['total']:,}"
+            "TOTAL DEPLOYED",
+            f"{result['deployed']:,}"
         )
 
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric(
-            "🛡️ INFANTRY",
-            f"{result['Infantry']:,}"
+        st.caption(
+            f"Available troops: {result['total_available']:,} "
+            f"• Total march capacity: {result['total_capacity']:,}"
         )
 
-        col2.metric(
-            "🐎 CAVALRY",
-            f"{result['Cavalry']:,}"
+        for row in result["rows"]:
+
+            st.markdown(f"### MARCH {row['March']}")
+
+            st.progress(
+                row["Total"] / result["capacity"]
+            )
+
+            st.metric(
+                "TOTAL TROOPS",
+                f"{row['Total']:,}"
+            )
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric(
+                "🛡️ INFANTRY",
+                f"{row['Infantry']:,}"
+            )
+
+            col2.metric(
+                "🐎 CAVALRY",
+                f"{row['Cavalry']:,}"
+            )
+
+            col3.metric(
+                "🏹 ARCHERS",
+                f"{row['Archers']:,}"
+            )
+
+            st.caption(
+                f"Free capacity: {row['Free Capacity']:,}"
+            )
+
+            st.divider()
+
+        # ================= FINAL SUMMARY =================
+
+        st.markdown("## FINAL SUMMARY")
+
+        s1, s2 = st.columns(2)
+
+        s1.metric(
+            "TOTAL DEPLOYED",
+            f"{result['deployed']:,}"
         )
 
-        col3.metric(
-            "🏹 ARCHERS",
-            f"{result['Archers']:,}"
+        total_remaining = sum(
+            result["remaining"].values()
         )
 
-        st.markdown("### FORMATION BREAKDOWN")
+        s2.metric(
+            "TOTAL REMAINING",
+            f"{total_remaining:,}"
+        )
 
-        formation_rows = [
-            {
-                "Troop": "Infantry",
-                "Ratio": infantry_ratio,
-                "Percentage": f"{result['ratios'][0] * 100:.2f}%",
-                "Troops": result["Infantry"]
-            },
-            {
-                "Troop": "Cavalry",
-                "Ratio": cavalry_ratio,
-                "Percentage": f"{result['ratios'][1] * 100:.2f}%",
-                "Troops": result["Cavalry"]
-            },
-            {
-                "Troop": "Archers",
-                "Ratio": archer_ratio,
-                "Percentage": f"{result['ratios'][2] * 100:.2f}%",
-                "Troops": result["Archers"]
-            }
-        ]
+        r1, r2, r3 = st.columns(3)
+
+        r1.metric(
+            "INFANTRY LEFT",
+            f"{result['remaining']['Infantry']:,}"
+        )
+
+        r2.metric(
+            "CAVALRY LEFT",
+            f"{result['remaining']['Cavalry']:,}"
+        )
+
+        r3.metric(
+            "ARCHERS LEFT",
+            f"{result['remaining']['Archers']:,}"
+        )
+
+        st.markdown("### COMPLETE FORMATION")
 
         st.dataframe(
-            pd.DataFrame(formation_rows),
+            pd.DataFrame(result["rows"]),
             use_container_width=True,
             hide_index=True
         )
 
-        st.success("TROOP FORMATION CALCULATED")
+        if result["deployed"] < result["total_available"]:
+            st.info(
+                "Some troops remain because your total march capacity "
+                "is lower than your available troop count, or because "
+                "the selected troop ratio cannot use the remaining troops."
+            )
 
-        st.caption(
-            "The troop numbers always add up to the selected march capacity."
-        )
+        st.success("RATIO FORMATION CALCULATED")
 
     st.divider()
     st.caption("NCL WAR ROOM • ALLIANCE OPERATIONS")
