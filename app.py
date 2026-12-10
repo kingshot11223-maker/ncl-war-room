@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 
@@ -190,6 +189,48 @@ hr {
 div[data-testid="stDataFrame"] {
     border: 1px solid #dddddd;
     border-radius: 12px;
+}
+
+/* ================= VISIBILITY FIX ================= */
+
+/* Info / success boxes: black box, white text (works in light and dark mode) */
+div[data-testid="stAlert"],
+div[data-testid="stAlertContainer"],
+div[data-testid="stAlert"] > div {
+    background: #000000 !important;
+    border-radius: 12px !important;
+}
+
+div[data-testid="stAlert"] *,
+div[data-testid="stAlertContainer"] * {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    fill: #ffffff !important;
+    font-weight: 600 !important;
+}
+
+/* Button labels: white text on black buttons */
+.stButton > button *,
+.stButton > button p {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+/* Labels, headings and captions: always dark on white page */
+.stApp label,
+.stApp label p,
+.stApp h1, .stApp h2, .stApp h3,
+div[data-testid="stCaptionContainer"],
+div[data-testid="stCaptionContainer"] p,
+div[data-testid="stMetricLabel"] p {
+    color: #111111 !important;
+    -webkit-text-fill-color: #111111 !important;
+}
+
+/* Number input + / - icons */
+div[data-testid="stNumberInput"] button svg {
+    fill: #ffffff !important;
+    color: #ffffff !important;
 }
 </style>
 """, unsafe_allow_html=True)
