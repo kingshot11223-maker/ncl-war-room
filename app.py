@@ -2,244 +2,142 @@
 import streamlit as st
 import pandas as pd
 
+# --------------------------------------------------
+# PAGE CONFIG
+# --------------------------------------------------
 st.set_page_config(
     page_title="NCL WAR ROOM",
     page_icon="⚔️",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="collapsed"
 )
 
-# ==========================================
-# DESIGN
-# ==========================================
-
+# --------------------------------------------------
+# STYLING
+# --------------------------------------------------
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Great+Vibes&family=Inter:wght@400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Great+Vibes&display=swap');
 
-html, body, [class*="css"] {
+html, body, [data-testid="stAppViewContainer"] {
+    background: #ffffff !important;
+    color: #111111 !important;
     font-family: 'Inter', sans-serif;
 }
 
-.stApp,
-[data-testid="stAppViewContainer"],
-[data-testid="stMain"] {
+[data-testid="stHeader"] {
     background: #ffffff !important;
-    color: #111111 !important;
 }
 
-header, footer {
-    visibility: hidden;
+[data-testid="stSidebar"] {
+    background: #f4f4f4 !important;
 }
 
-.block-container {
-    max-width: 1200px;
-    padding-top: 2rem;
-    padding-bottom: 4rem;
+h1, h2, h3, h4, p, label, span, div {
+    color: inherit;
 }
-
-/* HEADINGS */
 
 .main-title {
-    font-size: clamp(48px, 9vw, 105px);
-    font-weight: 900;
-    letter-spacing: -5px;
-    text-align: center;
-    color: #111111 !important;
-    line-height: 1.05;
-    margin-top: 35px;
-}
-
-.calligraphy {
     font-family: 'Great Vibes', cursive;
-    font-size: clamp(48px, 7vw, 72px);
+    font-size: 65px;
     text-align: center;
-    color: #222222 !important;
-    margin-top: 5px;
-}
-
-.welcome {
-    text-align: center;
-    font-size: 13px;
-    letter-spacing: 9px;
-    font-weight: 700;
-    color: #111111 !important;
+    color: #111111;
+    margin-bottom: 0;
 }
 
 .subtitle {
     text-align: center;
-    color: #555555 !important;
-    font-size: 12px;
-    letter-spacing: 4px;
-    margin-top: 20px;
-}
-
-.hero {
-    background: #ffffff !important;
-    border: 1px solid #dddddd;
-    border-radius: 24px;
-    padding: 40px 25px;
-    text-align: center;
-    margin: 25px 0;
+    color: #666666;
+    font-size: 14px;
+    letter-spacing: 3px;
+    margin-bottom: 30px;
 }
 
 .section-title {
-    font-size: 30px;
-    font-weight: 900;
-    letter-spacing: 2px;
-    color: #111111 !important;
+    font-size: 25px;
+    font-weight: 800;
+    color: #111111;
+    margin-top: 20px;
 }
 
-.hero p {
-    color: #555555 !important;
+.info-box {
+    background: #111827;
+    color: white !important;
+    padding: 18px;
+    border-radius: 12px;
+    margin: 12px 0;
 }
 
-/* BUTTONS */
-
-.stButton > button {
-    background: #000000 !important;
-    color: #ffffff !important;
-    border: 1px solid #000000 !important;
-    border-radius: 12px !important;
-    min-height: 50px;
-    font-weight: 800 !important;
-    letter-spacing: 1px;
+.info-box p, .info-box h3, .info-box strong {
+    color: white !important;
 }
 
-.stButton > button p,
-.stButton > button span,
-.stButton > button div {
-    color: #ffffff !important;
-    -webkit-text-fill-color: #ffffff !important;
-}
-
-.stButton > button:hover {
-    background: #222222 !important;
-    color: #ffffff !important;
-}
-
-/* NUMBER INPUTS */
-
-div[data-testid="stNumberInput"] input {
-    background: #000000 !important;
-    color: #ffffff !important;
-    -webkit-text-fill-color: #ffffff !important;
-    caret-color: #ffffff !important;
-    font-size: 24px !important;
-    font-weight: 800 !important;
-    border: 1px solid #777777 !important;
-    border-radius: 10px !important;
-    min-height: 52px;
-}
-
-div[data-testid="stNumberInput"] button {
-    background: #222222 !important;
-    color: #ffffff !important;
-}
-
-/* LABELS */
-
-div[data-testid="stNumberInput"] label,
-div[data-testid="stSelectbox"] label,
-div[data-testid="stSlider"] label,
-label {
-    color: #111111 !important;
+div.stButton > button {
+    background: #111111 !important;
+    color: white !important;
+    border: 1px solid #111111 !important;
+    border-radius: 9px !important;
     font-weight: 700 !important;
+    min-height: 42px;
 }
 
-/* SELECTBOX */
+div.stButton > button:hover {
+    background: #333333 !important;
+    color: white !important;
+    border-color: #333333 !important;
+}
 
-div[data-testid="stSelectbox"] > div > div {
+input, textarea {
+    color: #111111 !important;
+}
+
+[data-baseweb="select"] > div {
     background: #ffffff !important;
     color: #111111 !important;
 }
 
-div[data-testid="stSelectbox"] input,
-div[data-testid="stSelectbox"] span {
-    color: #111111 !important;
-    -webkit-text-fill-color: #111111 !important;
-}
-
-/* INFO BOX */
-
-.info-box {
-    background: #1e293b !important;
-    color: #ffffff !important;
-    padding: 22px;
-    border-radius: 15px;
-    border: 1px solid #334155;
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 1.7;
-    margin: 15px 0 25px 0;
-}
-
-.info-box * {
-    color: #ffffff !important;
-    -webkit-text-fill-color: #ffffff !important;
-}
-
-/* METRICS */
-
-div[data-testid="stMetric"] {
-    background: #f2f2f2 !important;
-    padding: 20px;
-    border: 1px solid #dddddd;
-    border-radius: 16px;
-}
-
-div[data-testid="stMetricValue"],
-div[data-testid="stMetricLabel"] {
+[data-baseweb="select"] input {
     color: #111111 !important;
 }
 
-div[data-testid="stMetricValue"] *,
-div[data-testid="stMetricLabel"] * {
+[data-testid="stNumberInput"] button {
     color: #111111 !important;
-    -webkit-text-fill-color: #111111 !important;
+    background: #eeeeee !important;
 }
 
-/* PROGRESS */
-
-div[data-testid="stProgressBar"] > div {
-    background: #dddddd !important;
-    height: 14px;
-    border-radius: 20px;
-}
-
-div[data-testid="stProgressBar"] > div > div {
-    background: #222222 !important;
-    border-radius: 20px;
-}
-
-/* GENERAL TEXT */
-
-.stMarkdown,
-.stMarkdown p,
-.stMarkdown h1,
-.stMarkdown h2,
-.stMarkdown h3,
-.stMarkdown h4,
-[data-testid="stCaptionContainer"] {
+[data-testid="stNumberInput"] input {
+    background: #ffffff !important;
     color: #111111 !important;
 }
 
-hr {
-    border-color: #dddddd !important;
+[data-testid="stMetric"] {
+    background: #f3f4f6;
+    padding: 14px;
+    border-radius: 10px;
 }
 
-div[data-testid="stDataFrame"] {
-    border: 1px solid #dddddd;
-    border-radius: 12px;
+[data-testid="stMetricValue"],
+[data-testid="stMetricLabel"] {
+    color: #111111 !important;
 }
 
+[data-testid="stDataFrame"] {
+    color: #111111 !important;
+}
+
+.stProgress > div > div > div > div {
+    background-color: #111111 !important;
+}
+
+small, .stCaption {
+    color: #555555 !important;
+}
 </style>
 """, unsafe_allow_html=True)
 
-
-# ==========================================
+# --------------------------------------------------
 # SESSION STATE
-# ==========================================
-
+# --------------------------------------------------
 if "page" not in st.session_state:
     st.session_state.page = "Welcome"
 
@@ -247,392 +145,456 @@ if "bear_result" not in st.session_state:
     st.session_state.bear_result = None
 
 
-def go(page):
+def navigate(page):
     st.session_state.page = page
-    st.rerun()
 
 
-# ==========================================
+# --------------------------------------------------
+# HEADER
+# --------------------------------------------------
+def header():
+    st.markdown(
+        '<div class="main-title">NCL WAR ROOM</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown(
+        '<div class="subtitle">KINGS​​HOT ALLIANCE COMMAND CENTER</div>',
+        unsafe_allow_html=True
+    )
+
+
+def navigation():
+    c1, c2, c3 = st.columns(3)
+
+    with c1:
+        if st.button("🏠 HOME", use_container_width=True):
+            navigate("Home")
+
+    with c2:
+        if st.button("🐻 BEAR TRAP", use_container_width=True):
+            navigate("Bear Trap")
+
+    with c3:
+        if st.button("WELCOME", use_container_width=True):
+            navigate("Welcome")
+
+
+# --------------------------------------------------
 # WELCOME PAGE
-# ==========================================
-
-if st.session_state.page == "Welcome":
-
-    st.markdown(
-        '<div class="welcome">WELCOME TO</div>',
-        unsafe_allow_html=True
-    )
+# --------------------------------------------------
+def welcome_page():
+    header()
 
     st.markdown(
-        '<div class="main-title">NCL WAR ROOM</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        '<div class="calligraphy">I am Human</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        '<div class="subtitle">ALLIANCE COMMAND CENTRE</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown("""
-    <div class="hero">
-        <div class="section-title">THE BATTLEFIELD</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    _, center, _ = st.columns([1, 1, 1])
-
-    with center:
-        if st.button("ENTER WAR ROOM", use_container_width=True):
-            go("Home")
-
-
-# ==========================================
-# MAIN MENU
-# ==========================================
-
-elif st.session_state.page == "Home":
-
-    st.markdown(
-        '<div class="main-title">NCL WAR ROOM</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        '<div class="calligraphy">I am Human</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        '<div class="subtitle">BATTLEFIELD OPERATIONS</div>',
-        unsafe_allow_html=True
-    )
-
-    st.divider()
-
-    st.markdown("## AVAILABLE OPERATIONS")
-
-    st.markdown("""
-    <div class="hero">
-        <div class="section-title">BEAR TRAP</div>
-        <p>Troop Deployment Centre</p>
-        <p style="font-size:12px;">CUSTOM TROOP CAPACITY</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-    if st.button("OPEN BEAR TRAP", use_container_width=True):
-        go("Bear Trap")
-
-
-# ==========================================
-# BEAR TRAP
-# ==========================================
-
-elif st.session_state.page == "Bear Trap":
-
-    if st.button("← MAIN MENU"):
-        go("Home")
-
-    st.markdown(
-        '<div class="calligraphy">Bear Trap</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        '<div class="subtitle">TROOP DEPLOYMENT CENTRE</div>',
-        unsafe_allow_html=True
-    )
-
-    st.divider()
-
-    st.markdown("## MARCH CONFIGURATION")
-
-    st.markdown("""
-    <div class="info-box">
-        EQUAL TROOP DISTRIBUTION<br>
-        Every march receives an equal share.<br>
-        No priority filling.
-    </div>
-    """, unsafe_allow_html=True)
-
-    # ======================================
-    # CAPACITY
-    # ======================================
-
-    st.markdown("### MARCH CAPACITY")
-
-    capacity_mode = st.selectbox(
-        "SELECT CAPACITY",
-        [
-            "Custom",
-            "90,000",
-            "95,000",
-            "100,000",
-            "105,000",
-            "110,000"
-        ],
-        key="capacity_mode"
-    )
-
-    if capacity_mode == "Custom":
-
-        march_capacity = st.number_input(
-            "CUSTOM CAPACITY PER MARCH",
-            min_value=1,
-            max_value=1000000,
-            value=95000,
-            step=1000,
-            key="custom_capacity"
-        )
-
-    else:
-        march_capacity = int(
-            capacity_mode.replace(",", "")
-        )
-
-    st.markdown(
-        f"""
+        """
         <div class="info-box">
-            CURRENT CAPACITY: {march_capacity:,} TROOPS PER MARCH
+            <h3>Welcome to NCL WAR ROOM ⚔️</h3>
+            <p>Your alliance command center for Kingshot.</p>
+            <p>Plan events, organize troops and improve alliance coordination.</p>
         </div>
         """,
         unsafe_allow_html=True
     )
 
-    st.divider()
+    if st.button("ENTER WAR ROOM", use_container_width=True):
+        navigate("Home")
 
-    # ======================================
-    # TROOP INVENTORY
-    # ======================================
 
-    st.markdown("### TROOP INVENTORY")
+# --------------------------------------------------
+# HOME PAGE
+# --------------------------------------------------
+def home_page():
+    header()
 
-    a, b, c = st.columns(3)
-
-    with a:
-        archers = st.number_input(
-            "🏹 ARCHERS",
-            min_value=0,
-            value=0,
-            step=1000,
-            key="bear_archers"
-        )
-
-    with b:
-        cavalry = st.number_input(
-            "🐎 CAVALRY",
-            min_value=0,
-            value=0,
-            step=1000,
-            key="bear_cavalry"
-        )
-
-    with c:
-        infantry = st.number_input(
-            "🛡️ INFANTRY",
-            min_value=0,
-            value=0,
-            step=1000,
-            key="bear_infantry"
-        )
-
-    marches = st.number_input(
-        "NUMBER OF MARCHES",
-        min_value=1,
-        max_value=20,
-        value=1,
-        step=1,
-        key="bear_marches"
+    st.markdown(
+        '<div class="section-title">Alliance Command Center</div>',
+        unsafe_allow_html=True
     )
 
-    st.divider()
+    st.write("Choose a tool to continue.")
 
-    # ======================================
-    # TOTALS
-    # ======================================
+    if st.button("🐻 Bear Trap Calculator", use_container_width=True):
+        navigate("Bear Trap")
+
+    st.markdown("---")
+    st.caption("NCL WAR ROOM • Kingshot Alliance Tools")
+
+
+# --------------------------------------------------
+# TROOP DISTRIBUTION
+# --------------------------------------------------
+def distribute_troops(archers, cavalry, infantry, marches, capacity):
+    """
+    Priority:
+    1. Up to 1,000 infantry per march.
+    2. Reserve at least one cavalry space in every march.
+    3. Distribute archers across all marches first.
+    4. Distribute cavalry across all remaining spaces.
+
+    Any troops that cannot fit remain undeployed.
+    """
+
+    rows = [
+        {
+            "March": f"March {i + 1}",
+            "Archers": 0,
+            "Cavalry": 0,
+            "Infantry": 0
+        }
+        for i in range(marches)
+    ]
+
+    # Step 1: Add up to 1,000 infantry per march.
+    infantry_used = min(infantry, marches * 1000)
+
+    base_inf = infantry_used // marches
+    extra_inf = infantry_used % marches
+
+    for i in range(marches):
+        rows[i]["Infantry"] = base_inf + (1 if i < extra_inf else 0)
+
+    # Remaining capacity after infantry.
+    free_slots = [
+        capacity - rows[i]["Infantry"]
+        for i in range(marches)
+    ]
+
+    # Step 2: Reserve cavalry space in every march.
+    # One cavalry minimum per march, when available.
+    cavalry_reserve = [0] * marches
+
+    if cavalry >= marches:
+        for i in range(marches):
+            cavalry_reserve[i] = 1
+    else:
+        for i in range(cavalry):
+            cavalry_reserve[i] = 1
+
+    # Step 3: Distribute archers equally across all marches,
+    # while keeping the reserved cavalry space free.
+    archer_space = [
+        max(0, free_slots[i] - cavalry_reserve[i])
+        for i in range(marches)
+    ]
+
+    archer_capacity = sum(archer_space)
+    archers_to_use = min(archers, archer_capacity)
+
+    base_archers = archers_to_use // marches
+    extra_archers = archers_to_use % marches
+
+    # Allocate evenly, respecting each march's available space.
+    remaining_archers = archers_to_use
+
+    for i in range(marches):
+        amount = min(
+            archer_space[i],
+            base_archers + (1 if i < extra_archers else 0)
+        )
+        rows[i]["Archers"] = amount
+        remaining_archers -= amount
+
+    # Redistribute any amount left because a march hit its limit.
+    if remaining_archers > 0:
+        for i in range(marches):
+            available = archer_space[i] - rows[i]["Archers"]
+            amount = min(available, remaining_archers)
+            rows[i]["Archers"] += amount
+            remaining_archers -= amount
+
+            if remaining_archers == 0:
+                break
+
+    # Step 4: Distribute cavalry across all remaining capacity.
+    cavalry_left = cavalry
+
+    # First guarantee the reserved cavalry in each march.
+    for i in range(marches):
+        amount = min(cavalry_reserve[i], cavalry_left)
+        rows[i]["Cavalry"] += amount
+        cavalry_left -= amount
+
+    # Then distribute remaining cavalry evenly.
+    for i in range(marches):
+        used = (
+            rows[i]["Archers"]
+            + rows[i]["Cavalry"]
+            + rows[i]["Infantry"]
+        )
+        free = capacity - used
+
+        if free > 0 and cavalry_left > 0:
+            amount = min(free, cavalry_left)
+            rows[i]["Cavalry"] += amount
+            cavalry_left -= amount
+
+    # Remaining capacity can be filled with more cavalry,
+    # balancing the amount across marches.
+    while cavalry_left > 0:
+        changed = False
+
+        for i in range(marches):
+            used = (
+                rows[i]["Archers"]
+                + rows[i]["Cavalry"]
+                + rows[i]["Infantry"]
+            )
+            free = capacity - used
+
+            if free > 0 and cavalry_left > 0:
+                amount = min(free, cavalry_left)
+                rows[i]["Cavalry"] += amount
+                cavalry_left -= amount
+                changed = True
+
+        if not changed:
+            break
+
+    # Calculate final totals.
+    for row in rows:
+        row["Total"] = (
+            row["Archers"] + row["Cavalry"] + row["Infantry"]
+        )
+        row["Free Capacity"] = capacity - row["Total"]
+
+    deployed_archers = sum(r["Archers"] for r in rows)
+    deployed_cavalry = sum(r["Cavalry"] for r in rows)
+    deployed_infantry = sum(r["Infantry"] for r in rows)
+
+    return {
+        "rows": rows,
+        "deployed_archers": deployed_archers,
+        "deployed_cavalry": deployed_cavalry,
+        "deployed_infantry": deployed_infantry,
+        "remaining_archers": archers - deployed_archers,
+        "remaining_cavalry": cavalry - deployed_cavalry,
+        "remaining_infantry": infantry - deployed_infantry,
+    }
+
+
+# --------------------------------------------------
+# BEAR TRAP PAGE
+# --------------------------------------------------
+def bear_trap_page():
+    header()
+
+    st.markdown(
+        '<div class="section-title">🐻 Bear Trap Formation Calculator</div>',
+        unsafe_allow_html=True
+    )
+
+    st.info(
+        "Deployment priority: Archers → Cavalry → Infantry. "
+        "Every march should receive archers and cavalry whenever available."
+    )
+
+    st.markdown("### 1. Troop Inventory")
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        archers = st.number_input(
+            "Total Archers",
+            min_value=0,
+            value=356233,
+            step=1000
+        )
+
+    with col2:
+        cavalry = st.number_input(
+            "Total Cavalry",
+            min_value=0,
+            value=356993,
+            step=1000
+        )
+
+    with col3:
+        infantry = st.number_input(
+            "Total Infantry",
+            min_value=0,
+            value=354327,
+            step=1000
+        )
 
     total_troops = archers + cavalry + infantry
+
+    st.metric("Total Available Troops", f"{total_troops:,}")
+
+    st.markdown("---")
+    st.markdown("### 2. March Settings")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        marches = st.selectbox(
+            "Number of Marches",
+            [1, 2, 3, 4, 5, 6, 7],
+            index=5
+        )
+
+    with col2:
+        capacity_option = st.selectbox(
+            "Capacity Per March",
+            [
+                "90,000",
+                "95,000",
+                "100,000",
+                "105,000",
+                "110,000",
+                "Custom"
+            ],
+            index=1
+        )
+
+    if capacity_option == "Custom":
+        march_capacity = st.number_input(
+            "Enter Custom March Capacity",
+            min_value=1,
+            max_value=1000000,
+            value=95000,
+            step=1000
+        )
+    else:
+        march_capacity = int(capacity_option.replace(",", ""))
+
     total_capacity = marches * march_capacity
 
-    x, y = st.columns(2)
+    col1, col2 = st.columns(2)
+    col1.metric("Capacity Per March", f"{march_capacity:,}")
+    col2.metric("Total March Capacity", f"{total_capacity:,}")
 
-    x.metric("TOTAL TROOPS", f"{total_troops:,}")
-    y.metric("TOTAL MARCH CAPACITY", f"{total_capacity:,}")
+    st.markdown("---")
+    st.markdown("### 3. Generate Formation")
 
-    st.markdown("### DEPLOYMENT")
-
-    # ======================================
-    # EQUAL DISTRIBUTION CALCULATOR
-    # ======================================
-
-    if st.button(
-        "CALCULATE EQUAL MARCHES",
-        use_container_width=True
-    ):
-
-        if total_troops > total_capacity:
-
-            st.session_state.bear_result = None
-
-            st.error(
-                f"Insufficient capacity! You have "
-                f"{total_troops:,} troops but your capacity "
-                f"is {total_capacity:,}."
-            )
-
-        else:
-
-            inventory = {
-                "Archers": int(archers),
-                "Cavalry": int(cavalry),
-                "Infantry": int(infantry)
-            }
-
-            distributions = {}
-
-            # SPLIT EACH TROOP TYPE EQUALLY
-
-            for troop, amount in inventory.items():
-
-                base = amount // int(marches)
-                remainder = amount % int(marches)
-
-                distributions[troop] = [
-                    base + (1 if i < remainder else 0)
-                    for i in range(int(marches))
-                ]
-
-            rows = []
-
-            # BUILD MARCHES
-
-            for i in range(int(marches)):
-
-                row = {
-                    "March": i + 1,
-                    "Archers": distributions["Archers"][i],
-                    "Cavalry": distributions["Cavalry"][i],
-                    "Infantry": distributions["Infantry"][i]
-                }
-
-                row["Total"] = (
-                    row["Archers"]
-                    + row["Cavalry"]
-                    + row["Infantry"]
-                )
-
-                row["Free Capacity"] = (
-                    march_capacity - row["Total"]
-                )
-
-                rows.append(row)
-
-            remaining = {
-                "Archers": 0,
-                "Cavalry": 0,
-                "Infantry": 0
-            }
-
-            st.session_state.bear_result = {
-                "rows": rows,
-                "remaining": remaining,
-                "deployed": sum(
-                    row["Total"] for row in rows
-                ),
-                "capacity": int(march_capacity)
-            }
-
-    # ======================================
-    # DISPLAY RESULTS
-    # ======================================
+    if st.button("GENERATE TROOP FORMATION", use_container_width=True):
+        st.session_state.bear_result = distribute_troops(
+            archers=archers,
+            cavalry=cavalry,
+            infantry=infantry,
+            marches=marches,
+            capacity=march_capacity
+        )
 
     result = st.session_state.bear_result
 
     if result:
+        st.markdown("---")
+        st.markdown("### 4. March Formation")
 
-        result_capacity = result["capacity"]
-
-        st.divider()
-
-        st.markdown("## YOUR EQUAL MARCHES")
-
-        for row in result["rows"]:
-
-            st.markdown(f"### MARCH {row['March']}")
-
-            st.progress(
-                min(
-                    row["Total"] / result_capacity,
-                    1.0
-                )
-            )
-
-            st.metric(
-                "TOTAL TROOPS DEPLOYED",
-                f"{row['Total']:,}"
-            )
-
-            col1, col2, col3 = st.columns(3)
-
-            col1.metric("ARCHERS", f"{row['Archers']:,}")
-            col2.metric("CAVALRY", f"{row['Cavalry']:,}")
-            col3.metric("INFANTRY", f"{row['Infantry']:,}")
-
-            st.caption(
-                f"Free capacity: {row['Free Capacity']:,}"
-            )
-
-            st.divider()
-
-        # ==================================
-        # FINAL SUMMARY
-        # ==================================
-
-        st.markdown("## FINAL SUMMARY")
-
-        s1, s2 = st.columns(2)
-
-        s1.metric(
-            "TOTAL DEPLOYED",
-            f"{result['deployed']:,}"
-        )
-
-        s2.metric(
-            "TOTAL REMAINING",
-            f"{sum(result['remaining'].values()):,}"
-        )
-
-        r1, r2, r3 = st.columns(3)
-
-        r1.metric(
-            "ARCHERS LEFT",
-            f"{result['remaining']['Archers']:,}"
-        )
-
-        r2.metric(
-            "CAVALRY LEFT",
-            f"{result['remaining']['Cavalry']:,}"
-        )
-
-        r3.metric(
-            "INFANTRY LEFT",
-            f"{result['remaining']['Infantry']:,}"
-        )
-
-        st.markdown("### MARCH TABLE")
+        df = pd.DataFrame(result["rows"])
 
         st.dataframe(
-            pd.DataFrame(result["rows"]),
+            df,
             use_container_width=True,
             hide_index=True
         )
 
-        st.success("EQUAL MARCH CALCULATION COMPLETE")
+        # Capacity validation
+        deployed = (
+            result["deployed_archers"]
+            + result["deployed_cavalry"]
+            + result["deployed_infantry"]
+        )
 
-    st.divider()
+        st.markdown("### 5. Deployment Summary")
 
-    st.caption("NCL WAR ROOM • ALLIANCE OPERATIONS")
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric(
+            "Archers Deployed",
+            f'{result["deployed_archers"]:,}'
+        )
+
+        c2.metric(
+            "Cavalry Deployed",
+            f'{result["deployed_cavalry"]:,}'
+        )
+
+        c3.metric(
+            "Infantry Deployed",
+            f'{result["deployed_infantry"]:,}'
+        )
+
+        st.progress(
+            min(1.0, deployed / total_capacity)
+            if total_capacity > 0 else 0.0
+        )
+
+        st.write(
+            f"**Total deployed:** {deployed:,} / {total_capacity:,}"
+        )
+
+        st.markdown("### 6. Remaining Troops")
+
+        r1, r2, r3 = st.columns(3)
+
+        r1.metric(
+            "Remaining Archers",
+            f'{result["remaining_archers"]:,}'
+        )
+
+        r2.metric(
+            "Remaining Cavalry",
+            f'{result["remaining_cavalry"]:,}'
+        )
+
+        r3.metric(
+            "Remaining Infantry",
+            f'{result["remaining_infantry"]:,}'
+        )
+
+        # Warnings
+        missing_archers = [
+            row["March"] for row in result["rows"]
+            if row["Archers"] == 0
+        ]
+
+        missing_cavalry = [
+            row["March"] for row in result["rows"]
+            if row["Cavalry"] == 0
+        ]
+
+        if missing_archers:
+            st.warning(
+                "Not enough archers to put archers in every march. "
+                "Missing from: " + ", ".join(missing_archers)
+            )
+
+        if missing_cavalry:
+            st.warning(
+                "Not enough cavalry to put cavalry in every march. "
+                "Missing from: " + ", ".join(missing_cavalry)
+            )
+
+        if result["remaining_archers"] + result["remaining_cavalry"] + result["remaining_infantry"] > 0:
+            st.info(
+                "Some troops remain undeployed because the selected "
+                "marches do not have enough capacity."
+            )
+
+        if not missing_archers and not missing_cavalry:
+            st.success(
+                "All marches have both archers and cavalry!"
+            )
+
+        st.caption(
+            "Infantry is capped at 1,000 per march. "
+            "Undeployed troops are shown in the remaining troop summary."
+        )
+
+
+# --------------------------------------------------
+# MAIN APP ROUTER
+# --------------------------------------------------
+if st.session_state.page == "Welcome":
+    welcome_page()
+
+elif st.session_state.page == "Home":
+    header()
+    navigation()
+    home_page()
+
+elif st.session_state.page == "Bear Trap":
+    header()
+    navigation()
+    bear_trap_page()
