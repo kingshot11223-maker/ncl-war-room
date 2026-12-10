@@ -8,11 +8,11 @@ st.set_page_config(
     layout="wide"
 )
 
-# ---------------- DESIGN ----------------
+# ================= DESIGN =================
 
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Great+Vibes&family=Inter:wght@300;400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Great+Vibes&family=Inter:wght@400;500;600;700;800;900&display=swap');
 
 html, body, [class*="css"] {
     font-family: 'Inter', sans-serif;
@@ -23,59 +23,70 @@ html, body, [class*="css"] {
     color: #111111;
 }
 
-header, footer {
-    visibility: hidden;
-}
+header, footer {visibility: hidden;}
 
 .block-container {
-    max-width: 1150px;
+    max-width: 1200px;
     padding-top: 2rem;
+    padding-bottom: 4rem;
+}
+
+.main-title {
+    font-family: 'Inter', sans-serif;
+    font-size: clamp(48px, 9vw, 105px);
+    font-weight: 900;
+    letter-spacing: -5px;
+    text-align: center;
+    color: #111111;
+    line-height: 1.05;
+    margin-top: 35px;
 }
 
 .calligraphy {
     font-family: 'Great Vibes', cursive;
-    font-size: clamp(55px, 9vw, 100px);
+    font-size: clamp(48px, 7vw, 72px);
     text-align: center;
-    color: #111111;
-    padding: 35px 0 5px 0;
+    color: #222222;
+    margin-top: 5px;
 }
 
 .welcome {
     text-align: center;
     font-size: 13px;
     letter-spacing: 9px;
-    font-weight: 600;
+    font-weight: 700;
 }
 
 .subtitle {
     text-align: center;
-    color: #777777;
+    color: #555555;
     font-size: 12px;
     letter-spacing: 4px;
-    margin-top: 25px;
+    margin-top: 20px;
 }
 
 .hero {
     border: 1px solid #dddddd;
     border-radius: 24px;
-    padding: 45px 25px;
+    padding: 40px 25px;
     text-align: center;
     margin: 25px 0;
 }
 
 .section-title {
     font-size: 30px;
-    font-weight: 800;
+    font-weight: 900;
     letter-spacing: 2px;
 }
 
 .stButton > button {
     border: 1px solid #111111;
     background: #111111;
-    color: white;
+    color: #ffffff;
     border-radius: 12px;
-    min-height: 48px;
-    font-weight: 600;
+    min-height: 50px;
+    font-weight: 800;
+    letter-spacing: 1px;
     transition: 0.2s;
 }
 
@@ -85,24 +96,76 @@ header, footer {
     border: 1px solid #111111;
 }
 
-div[data-testid="stMetric"] {
-    background: #f5f5f5;
-    padding: 18px;
-    border: 1px solid #e5e5e5;
-    border-radius: 15px;
-}
+/* TROOP INPUT NUMBERS */
 
 div[data-testid="stNumberInput"] input {
-    border-radius: 10px;
+    color: #111111 !important;
+    background: #ffffff !important;
+    -webkit-text-fill-color: #111111 !important;
+    font-size: 24px !important;
+    font-weight: 800 !important;
+    border: 1px solid #777777 !important;
+    border-radius: 10px !important;
+    min-height: 52px;
+}
+
+div[data-testid="stNumberInput"] button {
+    color: #111111 !important;
+    background: #eeeeee !important;
+}
+
+/* METRICS */
+
+div[data-testid="stMetric"] {
+    background: #f2f2f2 !important;
+    padding: 20px;
+    border: 1px solid #dddddd;
+    border-radius: 16px;
+}
+
+div[data-testid="stMetricValue"] {
+    color: #111111 !important;
+    font-size: 30px !important;
+    font-weight: 900 !important;
+}
+
+div[data-testid="stMetricLabel"] {
+    color: #333333 !important;
+    font-weight: 700 !important;
+}
+
+/* PROGRESS */
+
+div[data-testid="stProgressBar"] > div {
+    background: #dddddd !important;
+    height: 14px;
+    border-radius: 20px;
+}
+
+div[data-testid="stProgressBar"] > div > div {
+    background: #222222 !important;
+    border-radius: 20px;
+}
+
+/* GENERAL */
+
+.stMarkdown, label, p {
+    color: #111111;
 }
 
 hr {
-    border-color: #e5e5e5;
+    border-color: #dddddd;
+}
+
+div[data-testid="stDataFrame"] {
+    border: 1px solid #dddddd;
+    border-radius: 12px;
 }
 </style>
 """, unsafe_allow_html=True)
 
-# ---------------- SESSION ----------------
+
+# ================= SESSION =================
 
 if "page" not in st.session_state:
     st.session_state.page = "Welcome"
@@ -110,36 +173,68 @@ if "page" not in st.session_state:
 if "bear_result" not in st.session_state:
     st.session_state.bear_result = None
 
+
 def go(page):
     st.session_state.page = page
     st.rerun()
 
-# ---------------- WELCOME ----------------
+
+# ================= WELCOME PAGE =================
 
 if st.session_state.page == "Welcome":
 
-    st.markdown('<div class="welcome">WELCOME</div>', unsafe_allow_html=True)
-    st.markdown('<div class="calligraphy">I am Human</div>', unsafe_allow_html=True)
-    st.markdown('<div class="subtitle">NCL WAR ROOM</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="welcome">WELCOME</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="main-title">NCL WAR ROOM</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="calligraphy">I am Human</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="subtitle">ALLIANCE COMMAND CENTRE</div>',
+        unsafe_allow_html=True
+    )
 
     st.markdown("""
     <div class="hero">
-        <div class="section-title">NCL</div>
-        <p style="color:#777;">WAR ROOM</p>
+        <div class="section-title">THE BATTLEFIELD</div>
+        <p style="color:#666;">Your alliance operations begin here.</p>
     </div>
     """, unsafe_allow_html=True)
 
     _, center, _ = st.columns([1, 1, 1])
+
     with center:
         if st.button("ENTER WAR ROOM", use_container_width=True):
             go("Home")
 
-# ---------------- HOME ----------------
+
+# ================= MAIN MENU =================
 
 elif st.session_state.page == "Home":
 
-    st.markdown('<div class="calligraphy">I am Human</div>', unsafe_allow_html=True)
-    st.markdown('<div class="subtitle">BATTLEFIELD COMMAND CENTRE</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="main-title">NCL WAR ROOM</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="calligraphy">I am Human</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="subtitle">BATTLEFIELD OPERATIONS</div>',
+        unsafe_allow_html=True
+    )
 
     st.divider()
 
@@ -148,62 +243,93 @@ elif st.session_state.page == "Home":
     st.markdown("""
     <div class="hero">
         <div class="section-title">BEAR TRAP</div>
-        <p style="color:#777;">Troop Deployment & March Calculator</p>
+        <p style="color:#666;">Troop Deployment Centre</p>
+        <p style="font-size:12px;color:#888;">
+        95,000 TROOPS PER MARCH
+        </p>
     </div>
     """, unsafe_allow_html=True)
 
     if st.button("OPEN BEAR TRAP", use_container_width=True):
         go("Bear Trap")
 
-# ---------------- BEAR TRAP ----------------
+
+# ================= BEAR TRAP =================
 
 elif st.session_state.page == "Bear Trap":
 
     if st.button("← MAIN MENU"):
         go("Home")
 
-    st.markdown('<div class="calligraphy">Bear Trap</div>', unsafe_allow_html=True)
-    st.markdown('<div class="subtitle">TROOP DEPLOYMENT CENTRE</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="calligraphy">Bear Trap</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="subtitle">TROOP DEPLOYMENT CENTRE</div>',
+        unsafe_allow_html=True
+    )
 
     st.divider()
 
-    st.markdown("### MARCH CONFIGURATION")
-    st.caption("Maximum 95,000 troops per march • Priority: Archers → Cavalry → Infantry")
+    st.markdown("## MARCH CONFIGURATION")
+
+    st.info(
+        "95,000 maximum per march | "
+        "Priority: Archers → Cavalry → Infantry"
+    )
+
+    # TROOP INPUTS
 
     a, b, c = st.columns(3)
 
     with a:
         archers = st.number_input(
             "🏹 ARCHERS",
-            min_value=0, value=0, step=1000,
+            min_value=0,
+            value=0,
+            step=1000,
             key="bear_archers"
         )
 
     with b:
         cavalry = st.number_input(
             "🐎 CAVALRY",
-            min_value=0, value=0, step=1000,
+            min_value=0,
+            value=0,
+            step=1000,
             key="bear_cavalry"
         )
 
     with c:
         infantry = st.number_input(
             "🛡️ INFANTRY",
-            min_value=0, value=0, step=1000,
+            min_value=0,
+            value=0,
+            step=1000,
             key="bear_infantry"
         )
 
     marches = st.number_input(
         "NUMBER OF MARCHES",
-        min_value=1, max_value=20,
-        value=1, step=1
+        min_value=1,
+        max_value=20,
+        value=1,
+        step=1,
+        key="bear_marches"
     )
 
     st.divider()
 
-    m1, m2 = st.columns(2)
-    m1.metric("MARCH CAPACITY", "95,000")
-    m2.metric("TOTAL TROOPS", f"{archers + cavalry + infantry:,}")
+    total_troops = archers + cavalry + infantry
+
+    x, y = st.columns(2)
+
+    x.metric("TOTAL TROOPS", f"{total_troops:,}")
+    y.metric("TOTAL MARCH CAPACITY", f"{marches * 95000:,}")
+
+    st.markdown("### DEPLOYMENT")
 
     if st.button("CALCULATE MARCHES", use_container_width=True):
 
@@ -216,52 +342,89 @@ elif st.session_state.page == "Bear Trap":
         rows = []
 
         for i in range(int(marches)):
+
             room = 95000
+
             row = {"March": i + 1}
 
             for troop in ("Archers", "Cavalry", "Infantry"):
+
                 take = min(remaining[troop], room)
+
                 row[troop] = take
                 remaining[troop] -= take
                 room -= take
 
             row["Total"] = 95000 - room
             row["Free Capacity"] = room
+
             rows.append(row)
 
         st.session_state.bear_result = {
             "rows": rows,
-            "remaining": remaining
+            "remaining": remaining,
+            "deployed": sum(row["Total"] for row in rows)
         }
 
     result = st.session_state.bear_result
 
     if result:
+
         st.divider()
-        st.markdown("### YOUR DEPLOYMENT")
+
+        st.markdown("## YOUR MARCHES")
 
         for row in result["rows"]:
-            st.markdown(f"**MARCH {row['March']}**")
+
+            st.markdown(f"### MARCH {row['March']}")
+
             st.progress(row["Total"] / 95000)
-            st.caption(
-                f"🏹 {row['Archers']:,}  |  "
-                f"🐎 {row['Cavalry']:,}  |  "
-                f"🛡️ {row['Infantry']:,}"
+
+            st.metric(
+                "TROOPS DEPLOYED",
+                f"{row['Total']:,}"
             )
-            st.metric("Troops deployed", f"{row['Total']:,}")
 
-        st.divider()
-        st.markdown("### REMAINING TROOPS")
+            col1, col2, col3 = st.columns(3)
 
-        x, y, z = st.columns(3)
-        x.metric("ARCHERS", f"{result['remaining']['Archers']:,}")
-        y.metric("CAVALRY", f"{result['remaining']['Cavalry']:,}")
-        z.metric("INFANTRY", f"{result['remaining']['Infantry']:,}")
+            col1.metric("ARCHERS", f"{row['Archers']:,}")
+            col2.metric("CAVALRY", f"{row['Cavalry']:,}")
+            col3.metric("INFANTRY", f"{row['Infantry']:,}")
+
+            st.caption(
+                f"Free capacity: {row['Free Capacity']:,}"
+            )
+
+            st.divider()
+
+        st.markdown("## FINAL SUMMARY")
+
+        s1, s2 = st.columns(2)
+
+        s1.metric(
+            "TOTAL DEPLOYED",
+            f"{result['deployed']:,}"
+        )
+
+        s2.metric(
+            "TOTAL REMAINING",
+            f"{sum(result['remaining'].values()):,}"
+        )
+
+        r1, r2, r3 = st.columns(3)
+
+        r1.metric("ARCHERS LEFT", f"{result['remaining']['Archers']:,}")
+        r2.metric("CAVALRY LEFT", f"{result['remaining']['Cavalry']:,}")
+        r3.metric("INFANTRY LEFT", f"{result['remaining']['Infantry']:,}")
 
         st.dataframe(
             pd.DataFrame(result["rows"]),
             use_container_width=True,
             hide_index=True
         )
+
+        st.success("MARCH CALCULATION COMPLETE")
+
+    st.divider()
 
     st.caption("NCL WAR ROOM • ALLIANCE OPERATIONS")
