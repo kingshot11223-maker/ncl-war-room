@@ -98,12 +98,12 @@ header, footer {visibility: hidden;}
     border: 1px solid #000000 !important;
 }
 
-/* TROOP INPUT NUMBERS */
+/* TROOP INPUT NUMBERS - WHITE FONT */
 
 div[data-testid="stNumberInput"] input {
-    color: #111111 !important;
-    background: #ffffff !important;
-    -webkit-text-fill-color: #111111 !important;
+    color: #ffffff !important;
+    background: #000000 !important;
+    -webkit-text-fill-color: #ffffff !important;
     font-size: 24px !important;
     font-weight: 800 !important;
     border: 1px solid #777777 !important;
@@ -112,8 +112,8 @@ div[data-testid="stNumberInput"] input {
 }
 
 div[data-testid="stNumberInput"] button {
-    color: #111111 !important;
-    background: #eeeeee !important;
+    color: #ffffff !important;
+    background: #222222 !important;
 }
 
 /* METRICS */
@@ -186,7 +186,7 @@ def go(page):
 if st.session_state.page == "Welcome":
 
     st.markdown(
-        '<div class="welcome">WELCOME</div>',
+        '<div class="welcome">WELCOME TO</div>',
         unsafe_allow_html=True
     )
 
