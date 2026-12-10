@@ -32,7 +32,6 @@ header, footer {visibility: hidden;}
 }
 
 .main-title {
-    font-family: 'Inter', sans-serif;
     font-size: clamp(48px, 9vw, 105px);
     font-weight: 900;
     letter-spacing: -5px;
@@ -79,21 +78,24 @@ header, footer {visibility: hidden;}
     letter-spacing: 2px;
 }
 
+/* ALL BUTTONS: BLACK WITH WHITE TEXT */
+
 .stButton > button {
-    border: 1px solid #111111;
-    background: #111111;
-    color: #ffffff;
+    background: #000000 !important;
+    color: #ffffff !important;
+    border: 1px solid #000000 !important;
     border-radius: 12px;
     min-height: 50px;
     font-weight: 800;
     letter-spacing: 1px;
-    transition: 0.2s;
 }
 
-.stButton > button:hover {
-    background: #ffffff;
-    color: #111111;
-    border: 1px solid #111111;
+.stButton > button:hover,
+.stButton > button:focus,
+.stButton > button:active {
+    background: #000000 !important;
+    color: #ffffff !important;
+    border: 1px solid #000000 !important;
 }
 
 /* TROOP INPUT NUMBERS */
@@ -206,7 +208,6 @@ if st.session_state.page == "Welcome":
     st.markdown("""
     <div class="hero">
         <div class="section-title">THE BATTLEFIELD</div>
-        <p style="color:#666;">Your alliance operations begin here.</p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -280,8 +281,6 @@ elif st.session_state.page == "Bear Trap":
         "Priority: Archers → Cavalry → Infantry"
     )
 
-    # TROOP INPUTS
-
     a, b, c = st.columns(3)
 
     with a:
@@ -344,7 +343,6 @@ elif st.session_state.page == "Bear Trap":
         for i in range(int(marches)):
 
             room = 95000
-
             row = {"March": i + 1}
 
             for troop in ("Archers", "Cavalry", "Infantry"):
@@ -371,7 +369,6 @@ elif st.session_state.page == "Bear Trap":
     if result:
 
         st.divider()
-
         st.markdown("## YOUR MARCHES")
 
         for row in result["rows"]:
@@ -401,10 +398,7 @@ elif st.session_state.page == "Bear Trap":
 
         s1, s2 = st.columns(2)
 
-        s1.metric(
-            "TOTAL DEPLOYED",
-            f"{result['deployed']:,}"
-        )
+        s1.metric("TOTAL DEPLOYED", f"{result['deployed']:,}")
 
         s2.metric(
             "TOTAL REMAINING",
@@ -426,5 +420,4 @@ elif st.session_state.page == "Bear Trap":
         st.success("MARCH CALCULATION COMPLETE")
 
     st.divider()
-
     st.caption("NCL WAR ROOM • ALLIANCE OPERATIONS")
